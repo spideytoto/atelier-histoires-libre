@@ -16,14 +16,14 @@ jobs:
       - run: docker build -t atelier .
       - name: Essai
         run: |
-          docker run -d --name a -p 8100:8100 -v /tmp/d:/donnees atelier
+          docker run -d --name essai -p 8100:8100 -v /tmp/d:/donnees atelier
           for i in $(seq 60); do curl -sf localhost:8100/api/atelier/etat && break; sleep 1; done
           jeton=$(curl -sf localhost:8100/api/atelier/compte -H 'Content-Type: application/json' -d '{"nom":"Essai","pin":"AB1234"}' | jq -r .token)
           curl -sf localhost:8100/moteurs/etat -H "Authorization: $jeton" | jq -e '.machine.erreur == "" and .machine.ram > 1'
-          docker exec a python -c "
+          docker exec essai python -c "
           import subprocess; from pathlib import Path; import moteurs
           print(subprocess.run([moteurs.installer_programme(Path('/donnees/moteurs'), 'linux_amd64', 'images'), '--list-devices'], check=True, capture_output=True, text=True).stdout)"
-          docker stop -t 30 a && docker logs a && test "$(docker inspect -f '{{.State.ExitCode}}' a)" = 0
+          docker stop -t 30 essai && docker logs essai && test "$(docker inspect -f '{{.State.ExitCode}}' essai)" = 0
       - name: Publier
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
