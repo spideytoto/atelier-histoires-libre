@@ -6,6 +6,10 @@ import { usageObjet } from "./pb";
 type Regle = [string, string, number];
 /** Nœud du plan. Histoire simple : titre, resume, fiches. Interactive : en plus la structure (format *.histoire.json). */
 export interface PlanScene {
+  /** Repère stable de l'étape : la scène écrite porte le même (elle suit l'étape quand on la déplace) */
+  cle?: string;
+  /** Étape gardée telle quelle quand on refait les autres */
+  verrou?: boolean;
   titre: string;
   resume: string;
   fiches: string[];
@@ -21,6 +25,12 @@ export interface PlanScene {
   arc?: string[];
   inventaire?: { id: string; nom: string; initial: number; max: number; affichage: number; fiche?: string }[];
 }
+
+export const ETAPES_MAX = 6;
+export const cleNeuve = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), (x) => x.toString(16).padStart(2, "0")).join("");
+/** Un plan d'avant les clés prend n1, n2… (même règle que le conteur) */
+export const avecCles = (plan: PlanScene[] | null): PlanScene[] => (plan ?? []).map((p, i) => ({ ...p, cle: p.cle || `n${i + 1}` }));
+export const cleScene = (s: Pick<Scene, "cle" | "ordre">) => s.cle || `n${s.ordre}`;
 
 /** Joue l'histoire interactive au hasard : part de chaque fin en %. */
 export function simuler(plan: PlanScene[], parties = 2000): Record<string, number> {
@@ -134,6 +144,7 @@ export interface Scene {
   collectionName: string;
   histoire: string;
   ordre: number;
+  cle?: string;
   titre: string;
   texte: string;
   prompt_en: string;
@@ -192,7 +203,7 @@ export async function saveScene(id: string, data: Partial<Scene>, image?: Blob |
 }
 
 // ── Conteur (service d'écriture et de pack, relayé sur /conteur/) ─────────────
-export type Travail = "plan" | "ecrire" | "pack";
+export type Travail = "plan" | "ranger" | "ecrire" | "pack";
 
 /** Zip « Stories/<dossier>/… » à extraire à la racine de la carte SD de Telmi (même nom de dossier que Telmi Sync). */
 async function zipSd(histoire: string): Promise<{ nom: string; blob: Blob }> {

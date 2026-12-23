@@ -6,6 +6,8 @@ Les scènes de « récit » (0 à 3 par chapitre, communes à tous les chemins) 
 Chaque étape propose 2 choix (une bonne idée, une moins bonne) ; à partir de l'étape 2, un 3e choix
 « utiliser l'objet trouvé avant » apparaît seulement si on l'a. Chaque bonne idée rapporte une étoile
 (compteur caché) ; la bonne idée de l'étape k fait trouver l'objet k. La fin dépend des étoiles.
+Ce que chaque étape a de particulier (bonne réponse, objet trouvé ou utilisé, jauge…) est noté dans « etapes » : on peut
+ainsi ajouter ou retirer une étape sans que les autres changent de rôle.
 Le résultat est un « plan » : liste de nœuds au format *.histoire.json (suite, choix, si, objets, aiguillage).
 """
 from __future__ import annotations
@@ -15,6 +17,7 @@ import random
 import re
 
 ETOILES = "etoiles"
+ETAPES_MAX = 6
 MOTS_JAUGE = re.compile(r"jauge|compteur|barre|points? de|niveau de", re.I)
 
 
@@ -49,25 +52,100 @@ def recits(chapitre: int, n: int, m: int, vers: str) -> list[dict]:
     return sortie
 
 
-def squelette_quete(n: int, objets: list[dict], m: int = 2, jauges: list[dict] | None = None) -> list[dict]:
-    """n étapes (2 à 6) ; m scènes de récit entre deux choix (0 à 3) ; objets = fiches objet trouvées [{id, nom, cle}] ;
+def etapes_defaut(n: int, objets: list[dict], m: int = 2, jauges: list[dict] | None = None) -> list[dict]:
+    """Une nouvelle quête : liste indexée par chapitre (0 = départ, k = étape k). Objets et jauges par id de fiche."""
+    n, m = max(2, min(ETAPES_MAX, n)), max(0, min(3, m))
+    objs = objets[: min(3, n - 1)]
+    sortie = [{"recits": m}]
+    for k in range(1, n + 1):
+        sortie.append({
+            "recits": m, "bon": "a" if k % 2 else "b", "potion": k % 2 == 1,
+            "trouve": objs[k - 1]["id"] if k - 1 < len(objs) else "",
+            "utilise": objs[k - 2]["id"] if 2 <= k <= len(objs) + 1 else "",
+            "jauge": jauges[(k - 1) % len(jauges)]["id"] if jauges else "",
+        })
+    return sortie
+
+
+def etapes_du_plan(plan: list[dict]) -> list[dict]:
+    """Les étapes d'un plan existant ; retrouvées d'après ses nœuds s'il date d'avant leur enregistrement."""
+    if plan[0].get("etapes"):
+        return plan[0]["etapes"]
+    fiche = {o["id"]: o.get("fiche", "") for o in plan[0].get("inventaire") or []}
+    n = sum(1 for x in plan if x.get("kind") == "situation")
+    recits_de = lambda k: sum(1 for x in plan if re.fullmatch(rf"p{k}_\d+", x["id"]))  # noqa: E731
+    sortie = [{"recits": recits_de(0)}]
+    for k in range(1, n + 1):
+        e = {"recits": recits_de(k), "bon": "a" if k % 2 else "b", "potion": k % 2 == 1, "trouve": "", "utilise": "", "jauge": ""}
+        for x in plan:
+            if not re.match(rf"[erd]{k}_", x["id"]):
+                continue
+            for o, op, _v in x.get("objets") or []:
+                genre = {("o", "="): "trouve", ("o", "-="): "utilise", ("j", "+="): "jauge"}.get((o[0], op))
+                if genre and re.fullmatch(r"[oj]\d+", o):
+                    e[genre] = fiche.get(o, "")
+        sortie.append(e)
+    return sortie
+
+
+def ajouter_etape(etapes: list[dict], apres: int) -> list[dict]:
+    """Une étape de plus après l'étape `apres` (0 = au début). Les autres gardent leurs objets et leurs bonnes réponses."""
+    voisine = etapes[max(1, apres)]
+    neuve = {"recits": etapes[apres]["recits"], "bon": "b" if voisine["bon"] == "a" else "a", "potion": not voisine["potion"],
+             "trouve": "", "utilise": "", "jauge": voisine["jauge"]}
+    return etapes[: apres + 1] + [neuve] + etapes[apres + 1:]
+
+
+def retirer_etape(etapes: list[dict], k: int) -> list[dict]:
+    """Sans l'étape k. Un objet qu'on ne trouve plus ne peut plus être utilisé ensuite."""
+    reste = etapes[:k] + etapes[k + 1:]
+    trouves: set[str] = set()
+    sortie = [reste[0]]
+    for e in reste[1:]:
+        sortie.append({**e, "utilise": e["utilise"] if e["utilise"] in trouves else ""})
+        trouves.add(e["trouve"])
+    return sortie
+
+
+def renommer(ident: str, corresp: dict[int, int]) -> str | None:
+    """Nouvel identifiant d'un nœud quand les étapes changent de numéro (e2_a → e3_a) ; None si son étape a disparu."""
+    m = re.fullmatch(r"([erpd])(\d+)(.*)", ident)
+    if not m:
+        return ident
+    k = corresp.get(int(m[2]))
+    return None if k is None else f"{m[1]}{k}{m[3]}"
+
+
+def chapitre(ident: str, n: int) -> int:
+    """intro et p0_* → 0 ; e<k>…, r<k>…, p<k>_*, d<k>_* → k ; fins → n."""
+    if ident == "intro":
+        return 0
+    if ident.startswith("fin"):
+        return n
+    return int(re.match(r"[a-z]+(\d+)", ident)[1])
+
+
+def squelette_quete(n: int, objets: list[dict], m: int = 2, jauges: list[dict] | None = None, etapes: list[dict] | None = None) -> list[dict]:
+    """n étapes ; m scènes de récit entre deux choix (0 à 3) ; objets = fiches objet trouvées [{id, nom, cle}] ;
     jauges = fiches « jauge » [{id, nom, cle, role}] : elles montent d'un cran à chaque bonne idée (une jauge par étape,
     à tour de rôle), s'affichent en barre dans l'inventaire et ne sont jamais des choses ou des personnages de la scène."""
-    jauges = jauges or []
-    n = max(2, min(6, n))
-    m = max(0, min(3, m))
-    objs = objets[: min(3, n - 1)]
+    etapes = etapes or etapes_defaut(n, objets, m, jauges)
+    n = len(etapes) - 1
+    m = etapes[0]["recits"]
+    fiche = {o["id"]: o for o in [*objets, *(jauges or [])]}
     noeuds: list[dict] = [{
         "id": "intro", "kind": "intro", "suite": "p0_1" if m else "e1",
         "role": "Début : présente le héros, le lieu et la quête (ce qu'il faut réussir). Termine en lançant l'aventure.",
     }]
     noeuds += recits(0, n, m, "e1")
     for k in range(1, n + 1):
+        e = etapes[k]
+        m = e["recits"]
         apres = f"e{k + 1}" if k < n else "final"
         suivant = f"p{k}_1" if m else apres
-        bon, moins = ("a", "b") if k % 2 else ("b", "a")
-        trouve = objs[k - 1] if k - 1 < len(objs) else None      # objet trouvé à cette étape
-        utilisable = objs[k - 2] if 2 <= k <= len(objs) + 1 else None  # objet trouvé à l'étape précédente
+        bon, moins = ("a", "b") if e["bon"] == "a" else ("b", "a")
+        trouve = fiche.get(e["trouve"])  # objet trouvé à cette étape
+        utilisable = fiche.get(e["utilise"])  # objet trouvé avant
         choix = [{"scene": f"e{k}_a"}, {"scene": f"e{k}_b"}]
         if utilisable:
             choix.append({"scene": f"e{k}_o", "si": [[utilisable["cle"], ">=", 1]]})
@@ -84,7 +162,7 @@ def squelette_quete(n: int, objets: list[dict], m: int = 2, jauges: list[dict] |
         if utilisable:
             noeuds.append({"id": f"e{k}_o", "kind": "entree", "suite": f"r{k}_o",
                            "role": f"Libellé court du choix « utiliser {utilisable['nom']} » de l'étape {k}, 3 à 8 mots."})
-        jauge = jauges[(k - 1) % len(jauges)] if jauges else None
+        jauge = fiche.get(e["jauge"])
         gain = [[ETOILES, "+=", 1]] + ([[trouve["cle"], "=", 1]] if trouve else []) + ([[jauge["cle"], "+=", 1]] if jauge else [])
         noeuds.append({"id": f"r{k}_{bon}", "kind": "resultat", "suite": suivant, "objets": gain,
                        "role": f"Conséquence de la bonne idée de l'étape {k} : ça marche bien"
@@ -286,14 +364,16 @@ def noeuds_defi(k: int, d: dict, heros: str, suivant: str, trouve: dict | None, 
 
 
 def appliquer_defis(noeuds: list[dict], n: int, objets: list[dict], jauges: list[dict], defis: dict[int, dict],
-                    heros: str | None) -> tuple[list[dict], list[dict]]:
+                    heros: str | None, etapes: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """Remplace les étapes choisies (squelette_quete) par un défi en chemin. Retourne (nœuds, objets en plus)."""
     if 0 in defis:  # ancien « défi final » : dernière étape
         defis = {**{k: v for k, v in defis.items() if k}, n: defis[0]}
     defis = {k: v for k, v in defis.items() if 1 <= k <= n}
     if not defis:
         return noeuds, []
-    objs = objets[: min(3, n - 1)]
+    etapes = etapes or etapes_defaut(n, objets, 2, jauges)
+    fiche = {o["id"]: o for o in [*objets, *jauges]}
+    objs = {e["trouve"] for e in etapes[1:]} & set(fiche)
     types = {d["type"] for d in defis.values()}
     nom_heros = (VOCAB[types.pop()]["heros"] if len(types) == 1 else "Forces") + (f" ({heros})" if heros else "")
     H = max(max(2, min(6, int(d.get("coeurs") or 4))) for d in defis.values())
@@ -312,11 +392,8 @@ def appliquer_defis(noeuds: list[dict], n: int, objets: list[dict], jauges: list
             extra.append({"id": "cible", "nom": "Défi en cours", "initial": 0, "max": 6, "affichage": 1})
         elif cible != "cible":
             extra.append({"id": cible, "nom": VOCAB[t]["cible"].format(a=d.get("adversaire") or {"combat": "adversaire", "apprivoiser": "créature", "epreuve": "épreuve"}[t]), "initial": 0, "max": N, "affichage": 1})
-        bon = "a" if k % 2 else "b"
-        suivant = par_id[f"r{k}_{bon}"]["suite"]
-        trouve = objs[k - 1] if k - 1 < len(objs) else None
-        utilisable = objs[k - 2] if 2 <= k <= len(objs) + 1 else None
-        jauge = jauges[(k - 1) % len(jauges)] if jauges else None
+        suivant = par_id[f"r{k}_a"]["suite"]
+        trouve, utilisable, jauge = (fiche.get(etapes[k][x]) for x in ("trouve", "utilise", "jauge"))
         # L'étape : 2 choix, entrer dans le défi ou l'éviter (sans étoile ni récompense)
         retirer = {f"e{k}_a", f"e{k}_b", f"e{k}_o", f"r{k}_a", f"r{k}_b", f"r{k}_o"}
         pos = next(i for i, x in enumerate(noeuds) if x["id"] == f"e{k}")
@@ -332,7 +409,7 @@ def appliquer_defis(noeuds: list[dict], n: int, objets: list[dict], jauges: list
              "role": f"Le héros a choisi d'éviter : {V['eviter']}. Rien de grave, mais pas de récompense ; l'aventure reprend sa route."},
         ] + noeuds_defi(k, d, heros or "", suivant, trouve, utilisable, jauge, cible, "heros", potion=True)
         noeuds = [x for x in noeuds[:pos + 1] if x["id"] not in retirer] + nouveaux + [x for x in noeuds[pos + 1:] if x["id"] not in retirer]
-    # Étapes sans défi : elles préparent les défis. Bonne idée d'une étape impaire = une potion ;
+    # Étapes sans défi : elles préparent les défis. Une bonne idée sur deux = une potion ;
     # idée moins bonne = un contretemps (un cœur de moins au prochain défi, deux au plus).
     for x in noeuds:
         m_ = re.fullmatch(r"r(\d+)_([abo])", x["id"])
@@ -340,7 +417,7 @@ def appliquer_defis(noeuds: list[dict], n: int, objets: list[dict], jauges: list
             continue
         k = int(m_.group(1))
         if any(r[0] == ETOILES for r in x.get("objets", [])):
-            if k % 2 == 1:
+            if etapes[k]["potion"]:
                 x["objets"] = x.get("objets", []) + [["potions", "+=", 1]]
                 x["role"] += " Le héros gagne aussi une potion (dis-le)."
         else:

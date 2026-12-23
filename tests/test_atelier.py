@@ -97,8 +97,8 @@ class Essai(unittest.TestCase):
         self.assertEqual(code, 200, r)
         return r
 
-    def travail(self, nom, hid):
-        code, r = self.appel("POST", f"/conteur/{nom}", {"histoire": hid})
+    def travail(self, nom, hid, **args):
+        code, r = self.appel("POST", f"/conteur/{nom}", {"histoire": hid, **args})
         self.assertEqual(code, 202, r)
         for _ in range(300):
             time.sleep(0.3)
@@ -247,6 +247,91 @@ class Essai(unittest.TestCase):
                 code, sd = self.appel("GET", f"/conteur/sd?histoire={h['id']}", brut=True)
                 self.assertEqual(code, 200)
                 self.assertTrue(all(n.startswith("Stories/") for n in zipfile.ZipFile(io.BytesIO(sd)).namelist()))
+
+    def scenes(self, hid):
+        """{clé: scène}, après avoir vérifié que chaque scène est au numéro de son étape."""
+        plan = self.appel("GET", f"/api/collections/hist_histoires/records/{hid}")[1]["plan"]
+        liste = self.appel("GET", f"/api/collections/hist_scenes/records?perPage=500&filter=histoire='{hid}'")[1]["items"]
+        for s in liste:
+            self.assertEqual(plan[s["ordre"] - 1]["cle"], s["cle"])
+        return {s["cle"]: s for s in liste}
+
+    def test_4_plan_simple(self):
+        u = self.creer("hist_univers", proprietaire=self.moi, nom="Plan", slug="plan")
+        h = self.creer("hist_histoires", proprietaire=self.moi, univers=u["id"], mode="simple", titre="Plan", idee="un œuf", age=6, nb_scenes=3, version=1)
+        plan = self.travail("plan", h["id"])["plan"]
+        self.travail("ecrire", h["id"])
+        avant = self.scenes(h["id"])
+        self.assertEqual(len(avant), 3)
+        # Verrou sur la 1 et la 3 : seule la 2 change, sa scène est effacée
+        for i in (0, 2):
+            plan[i]["verrou"] = True
+        self.appel("PATCH", f"/api/collections/hist_histoires/records/{h['id']}", {"plan": plan})
+        neuf = self.travail("plan", h["id"], action="refaire")["plan"]
+        self.assertEqual((neuf[0], neuf[2]), (plan[0], plan[2]))
+        self.assertNotEqual(neuf[1]["resume"], plan[1]["resume"])
+        self.assertEqual(set(self.scenes(h["id"])), {plan[0]["cle"], plan[2]["cle"]})
+        # Une étape ajoutée à la main et un ordre changé : les textes suivent leur étape
+        plan = [neuf[2], {"cle": "maison", "titre": "À moi", "resume": "", "fiches": []}, neuf[0], neuf[1]]
+        self.appel("PATCH", f"/api/collections/hist_histoires/records/{h['id']}", {"plan": plan})
+        self.travail("ranger", h["id"])
+        apres = self.scenes(h["id"])
+        self.assertEqual({c: s["texte"] for c, s in apres.items()}, {c: avant[c]["texte"] for c in apres})
+        self.travail("ecrire", h["id"])
+        self.assertEqual(len(self.scenes(h["id"])), 4)
+        # Réécrire une scène ne touche qu'elle
+        avant = self.scenes(h["id"])
+        self.travail("ecrire", h["id"], cle="maison", consigne="plus drôle")
+        self.assertEqual([c for c, s in self.scenes(h["id"]).items() if s["texte"] != avant[c]["texte"]], ["maison"])
+        # Plan d'avant les clés : les scènes se retrouvent par leur numéro
+        self.appel("PATCH", f"/api/collections/hist_histoires/records/{h['id']}", {"plan": [{k: v for k, v in p.items() if k != "cle"} for p in plan]})
+        for s in self.scenes_brutes(h["id"]):
+            self.appel("PATCH", f"/api/collections/hist_scenes/records/{s['id']}", {"cle": ""})
+        self.travail("ranger", h["id"])
+        self.assertEqual(sorted(self.scenes(h["id"])), ["n1", "n2", "n3", "n4"])
+
+    def scenes_brutes(self, hid):
+        return self.appel("GET", f"/api/collections/hist_scenes/records?perPage=500&filter=histoire='{hid}'")[1]["items"]
+
+    def test_5_plan_interactif(self):
+        u = self.creer("hist_univers", proprietaire=self.moi, nom="Quête", slug="quete")
+        o = self.creer("hist_fiches", proprietaire=self.moi, univers=u["id"], type="objet", nom="Feuille", usage="objet")
+        h = self.creer("hist_histoires", proprietaire=self.moi, univers=u["id"], mode="interactive", titre="Quête", idee="un œuf", age=6, nb_scenes=2,
+                       recits=1, version=1, fiches=[o["id"]], defi=[{"etape": 2, "type": "combat", "coeurs": 3, "objectif": 3, "difficulte": "normal"}])
+        depart = self.travail("plan", h["id"])["plan"]
+        self.travail("ecrire", h["id"])
+        ecrites = self.scenes(h["id"])
+        ids = {p["id"]: p["cle"] for p in depart}
+        # Une étape au milieu : l'ancienne étape 2 (et son défi) devient la 3, textes compris
+        r = self.travail("plan", h["id"], action="ajouter", etape=1)
+        neufs = {p["id"]: p["cle"] for p in r["plan"]}
+        self.assertEqual((r["nb_scenes"], r["defi"][0]["etape"], len(r["plan"][0]["arc"])), (3, 3, len(depart[0]["arc"]) + 1))
+        self.assertEqual({k: neufs[k] for k in ("intro", "e1", "e3", "d3_tour", "fin_belle")},
+                         {"intro": ids["intro"], "e1": ids["e1"], "e3": ids["e2"], "d3_tour": ids["d2_tour"], "fin_belle": ids["fin_belle"]})
+        self.assertNotIn(neufs["e2"], ids.values())
+        self.assertEqual({c: s["texte"] for c, s in self.scenes(h["id"]).items()}, {c: s["texte"] for c, s in ecrites.items()})
+        # Il manque des textes : pas de pack bancal
+        self.assertEqual(self.appel("POST", "/conteur/pack", {"histoire": h["id"]})[0], 202)
+        for _ in range(100):
+            time.sleep(0.2)
+            x = self.appel("GET", f"/api/collections/hist_histoires/records/{h['id']}")[1]
+            if not x["travail"]:
+                break
+        self.assertIn("pas encore écrites", x["erreur"])
+        # Refaire tout sauf le début et l'étape 1
+        garde = {p["cle"] for p in r["plan"] if p["id"] in ("intro", "e1", "e1_a", "e1_b", "r1_a", "r1_b") or p["id"].startswith(("p0_", "p1_"))}
+        plan = [{**p, "verrou": p["cle"] in garde} for p in r["plan"]]
+        self.appel("PATCH", f"/api/collections/hist_histoires/records/{h['id']}", {"plan": plan})
+        r2 = self.travail("plan", h["id"], action="refaire")
+        self.assertEqual({p["cle"] for p in r2["plan"]} & {p["cle"] for p in plan if p["kind"] != "aiguillage"}, garde)
+        self.assertEqual(set(self.scenes(h["id"])), garde)
+        self.assertEqual((r2["titre"], r2["plan"][0]["arc"][:2]), ("Quête", r["plan"][0]["arc"][:2]))
+        # Retirer l'étape 1 : rien n'est demandé au modèle, le pack reste jouable
+        self.travail("ecrire", h["id"])
+        r3 = self.travail("plan", h["id"], action="retirer", etape=1)
+        self.assertEqual((r3["nb_scenes"], r3["defi"][0]["etape"]), (2, 2))
+        self.assertEqual({p["cle"] for p in r3["plan"] if p["kind"] != "aiguillage"}, set(self.scenes(h["id"])))
+        self.travail("pack", h["id"])
 
 
 if __name__ == "__main__":

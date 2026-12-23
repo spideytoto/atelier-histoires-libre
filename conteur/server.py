@@ -5,7 +5,9 @@ Service interne lancé par atelier.py, qui le relaie sur /conteur/ après avoir 
 PocketBase de la personne est gardé le temps du travail : le conteur lit et écrit les fiches, le plan et les scènes avec ses droits.
 
     POST /plan   {"histoire": id}                → propose un plan (titre, scènes) à partir de l'idée et des fiches
-    POST /ecrire {"histoire": id, "scene": n?}   → écrit les scènes sans texte (ou réécrit la scène n)
+         + "action": refaire (+ "cibles"), ajouter ou retirer (+ "etape") → modifie le plan, garde le reste
+    POST /ranger {"histoire": id}                → remet les scènes dans l'ordre du plan
+    POST /ecrire {"histoire": id, "cle": étape?} → écrit les scènes sans texte (ou réécrit celle de cette étape)
     POST /pack   {"histoire": id}                → voix Piper + images + pack Telmi (zip) enregistré sur l'histoire
     GET  /etat                                  → travaux en file
     GET  /store/depots                          → stores possibles (variable STORES) et ceux que le compte gère
@@ -248,24 +250,6 @@ SCHEMA_PLAN_NOEUDS = {
     }}},
     "required": ["noeuds"],
 }
-SCHEMA_PLAN_INTERACTIF = {
-    "type": "object",
-    "properties": {
-        "titre": {"type": "string"},
-        "description": {"type": "string"},
-        "couverture_en": {"type": "string"},
-        "arc": {"type": "array", "items": {"type": "string"}},
-        "noeuds": {"type": "array", "items": {
-            "type": "object",
-            "properties": {"id": {"type": "string"}, "titre": {"type": "string"}, "resume": {"type": "string"},
-                           "fiches": {"type": "array", "items": {"type": "string"}}},
-            "required": ["id", "titre", "resume", "fiches"],
-        }},
-    },
-    "required": ["titre", "description", "couverture_en", "arc", "noeuds"],
-}
-
-
 NOMS_DEFI = {"combat": "un combat", "apprivoiser": "apprivoiser quelqu'un", "epreuve": "une épreuve"}
 
 
@@ -276,29 +260,66 @@ def texte_defis(defis: dict) -> str:
             "avec des tirages au sort ; quelle que soit l'issue, l'aventure reprend sa route (ce n'est pas la fin).\n")
 
 
-def plan_interactif(pb: PB, h: dict, u: dict, fiches: list[dict]) -> None:
-    """Quête à choix : structure par le code (interactif.py), titres et résumés par le modèle."""
-    n = max(2, min(6, int(h.get("nb_scenes") or 3)))
+# ── Repères : chaque étape du plan a une clé, et sa scène la porte aussi ───────
+# On peut donc déplacer, ajouter ou retirer des étapes sans perdre les scènes déjà écrites.
+def cle_neuve() -> str:
+    return uuid.uuid4().hex[:10]
+
+
+def avec_cles(plan: list[dict]) -> list[dict]:
+    """Un plan d'avant les clés prend n1, n2… : ses scènes, sans clé, se retrouvent par leur numéro (même règle dans l'appli)."""
+    return [{**p, "cle": p.get("cle") or f"n{i}"} for i, p in enumerate(plan, 1)]
+
+
+def aligner(pb: PB, hid: str, plan: list[dict]) -> dict[int, dict]:
+    """Remet chaque scène au numéro de son étape et efface celles dont l'étape n'existe plus. Renvoie {numéro: scène}."""
+    place = {p["cle"]: i for i, p in enumerate(plan, 1) if p.get("kind") != "aiguillage"}
+    sortie: dict[int, dict] = {}
+    for sc in pb.list(S, f'histoire = "{hid}"', "ordre"):
+        cle = sc.get("cle") or f"n{int(sc['ordre'])}"
+        i = place.get(cle)
+        if not i or i in sortie:
+            pb.delete(S, sc["id"])
+        elif int(sc["ordre"]) != i or sc.get("cle") != cle:
+            sortie[i] = pb.patch(S, sc["id"], {"ordre": i, "cle": cle})
+        else:
+            sortie[i] = sc
+    return sortie
+
+
+def ranger(pb: PB, hid: str, _args: dict) -> None:
+    """Après un changement du plan fait à la main."""
+    plan = avec_cles(pb.get(H, hid).get("plan") or [])
+    aligner(pb, hid, plan)
+    pb.patch(H, hid, {"plan": plan, "travail": "", "erreur": ""})
+
+
+# ── Histoire interactive : structure par le code (interactif.py), titres et résumés par le modèle ──
+def structure(h: dict, fiches: list[dict], defis: dict[int, dict], etapes: list[dict] | None = None) -> tuple[list, list, list, dict]:
+    """(nœuds, inventaire, étapes, défis avec le nom des adversaires)"""
     obj = [f for f in fiches if f.get("type") == "objet"]
     objets = [{"id": f["id"], "nom": f["nom"], "cle": f"o{i}"}
               for i, f in enumerate([f for f in obj if interactif.usage_objet(f) == "objet"], 1)]
     jauges = [{"id": f["id"], "nom": f["nom"], "cle": f"j{i}", "role": (f.get("role") or "").strip()}
               for i, f in enumerate([f for f in obj if interactif.usage_objet(f) == "jauge"], 1)]
-    m = h.get("recits")
-    m = 2 if m in (None, "") else max(0, min(3, int(m)))
-    defis = interactif.lire_defis(h.get("defi"))
-    noeuds = interactif.squelette_quete(n, objets, m, jauges)
+    if etapes is None:
+        m = h.get("recits")
+        etapes = interactif.etapes_defaut(int(h.get("nb_scenes") or 3), objets, 2 if m in (None, "") else int(m), jauges)
+    n = len(etapes) - 1
+    noeuds = interactif.squelette_quete(n, objets, jauges=jauges, etapes=etapes)
     inv = interactif.inventaire(noeuds, objets, n, jauges)
     if defis:
         adversaires = {d.get("adversaire") for d in defis.values()}
         nom = {f["id"]: f["nom"] for f in fiches}
         hero = next((f for f in fiches if f.get("type") == "personnage" and f["id"] not in adversaires), None)
         defis = {k: {**d, "adversaire": nom.get(d.get("adversaire") or "")} for k, d in defis.items()}
-        noeuds, extra = interactif.appliquer_defis(noeuds, n, objets, jauges, defis, hero["nom"] if hero else None)
+        noeuds, extra = interactif.appliquer_defis(noeuds, n, objets, jauges, defis, hero["nom"] if hero else None, etapes)
         inv = interactif.inventaire(noeuds, objets, n, jauges) + extra
-    a_ecrire = [x for x in noeuds if x["kind"] != "aiguillage"]
-    noms = ", ".join(f["nom"] for f in fiches if f.get("type") != "objet") or "aucune (invente si besoin)"
-    base = (
+    return noeuds, inv, etapes, defis
+
+
+def consigne_interactive(h: dict, u: dict, fiches: list[dict], defis: dict) -> str:
+    return (
         f"{contexte_univers(u, fiches)}\n\n"
         f"Idée de l'histoire : {h.get('idee') or 'libre, une aventure douce et drôle'}\n"
         + (f"Titre souhaité : {h['titre']}\n" if h.get("titre") else "")
@@ -306,66 +327,210 @@ def plan_interactif(pb: PB, h: dict, u: dict, fiches: list[dict]) -> None:
         "d'abord une AVENTURE et une HISTOIRE, avec un vrai fil du début à la fin.\n"
         + (texte_defis(defis) if defis else "")
     )
-    # 1) L'arc, le titre et la présentation (réponse courte)
-    tete = llm_json(regles_ecriture(h), base + (
+
+
+def ecrire_noeuds(pb: PB, h: dict, base: str, fiches: list[dict], noeuds: list[dict], n: int, arc: list[str],
+                  garde: dict[str, dict], anciens: dict[str, str]) -> list[dict]:
+    """Titres et résumés, chapitre par chapitre (sinon la réponse dépasse la place du modèle et se coupe).
+    garde : nœuds déjà écrits, repris tels quels ; anciens : résumés d'une version refusée."""
+    arc_txt = "\n".join(f"{i}. {a}" for i, a in enumerate(arc, 1))
+    noms = ", ".join(f["nom"] for f in fiches if f.get("type") != "objet") or "aucune (invente si besoin)"
+    groupes: dict[int, list[dict]] = {}
+    for x in noeuds:
+        if x["kind"] != "aiguillage":
+            groupes.setdefault(interactif.chapitre(x["id"], n), []).append(x)
+    par_id = dict(garde)
+    fil = ("intro", "recit", "situation", "resultat", "rencontre", "fin")
+    resume = lambda liste: "".join(f"- {x['id']} : {par_id[x['id']]['resume']}\n" for x in liste if x["kind"] in fil and par_id.get(x["id"], {}).get("resume"))  # noqa: E731
+    deja = ""
+    restants = [c for c in sorted(groupes) if any(x["id"] not in garde for x in groupes[c])]
+    for c in sorted(groupes):
+        manque = [x for x in groupes[c] if x["id"] not in garde]
+        if manque:
+            pb.patch(H, h["id"], {"travail": f"Plan : chapitre {c + 1} ({restants.index(c) + 1} sur {len(restants)})"})
+            squelette = "\n".join(f"- {x['id']} : {x['role']}" for x in manque)
+            meme = "".join(f"- {x['id']} : {par_id[x['id']]['titre']}. {par_id[x['id']]['resume']}\n" for x in groupes[c] if x["id"] in garde)
+            suite = resume(groupes.get(c + 1, []))[:1200]
+            refuse = "".join(f"- {anciens[x['id']]}\n" for x in manque if anciens.get(x["id"]))[:1200]
+            r = llm_json(regles_ecriture(h), base + (
+                f"\nArc de l'histoire :\n{arc_txt}\n\n"
+                + (f"Déjà prévu (nœuds précédents) :\n{deja}\n\n" if deja else "")
+                + (f"Déjà fixé dans ce chapitre (n'y touche pas, reste cohérent avec) :\n{meme}\n" if meme else "")
+                + (f"Déjà fixé pour la suite (amène l'histoire jusque-là) :\n{suite}\n" if suite else "")
+                + (f"Version refusée (propose autre chose) :\n{refuse}\n" if refuse else "")
+                + f"Voici les nœuds du chapitre {c + 1} (structure imposée), dans l'ordre :\n{squelette}\n\n"
+                "Pour CHAQUE nœud (même id, même ordre) : « titre » court (pour un libellé de choix : le texte exact du "
+                "choix, 3 à 8 mots), « resume » de 1 à 3 phrases (ce qui se passe), et « fiches » = les noms exacts des "
+                f"fiches présentes, pris parmi : {noms}. Suis l'arc et enchaîne avec ce qui est déjà prévu."
+            ), SCHEMA_PLAN_NOEUDS, 2500)
+            for x in r.get("noeuds", []):
+                if isinstance(x, dict) and x.get("id") and x["id"] not in garde:
+                    par_id[x["id"]] = {"titre": (x.get("titre") or "").strip(), "resume": (x.get("resume") or "").strip(),
+                                       "fiches": [f for f in x.get("fiches") or [] if isinstance(f, str)]}
+        deja = (deja + resume(groupes[c]))[-2500:]
+    sortie = []
+    for x in noeuds:
+        p = par_id.get(x["id"], {})
+        sortie.append({**{k: x[k] for k in ("id", "kind", "role", "suite", "choix", "hasard", "objets", "aiguillage", "defi") if k in x},
+                       "cle": p.get("cle") or cle_neuve(), **({"verrou": True} if p.get("verrou") else {}),
+                       "titre": p.get("titre") or x["id"], "resume": p.get("resume") or "", "fiches": p.get("fiches") or []})
+    return sortie
+
+
+def demander_arc(h: dict, base: str, n: int, fixes: dict[int, str] | None = None) -> dict:
+    """Le titre, la présentation et l'arc (une phrase par chapitre)."""
+    impose = "".join(f"- chapitre {c + 1} : {a}\n" for c, a in sorted((fixes or {}).items()))
+    return llm_json(regles_ecriture(h), base + (
         f"\nÉcris d'abord l'« arc » de l'histoire en {n + 1} chapitres, une phrase chacun (chapitre 1 : départ et "
         f"lancement de la quête ; chapitres suivants : voyage et une difficulté chacun, qui monte en intensité ; "
         f"dernier : arrivée au but et dénouement). « description » : 1 ou 2 phrases pour présenter l'histoire aux "
         "parents. « couverture_en » : en anglais, description visuelle de la couverture, 40 mots au plus : nomme les fiches "
         "par leur NOM EXACT sans décrire leur apparence (l'appli les remplace par leurs images), décris l'action, le cadrage et l'ambiance."
+        + (f"\nCes chapitres sont déjà fixés, recopie-les à leur place et accorde les autres avec eux :\n{impose}" if impose else "")
     ), SCHEMA_PLAN_TETE, 1200)
-    arc = [a.strip() for a in tete.get("arc", []) if isinstance(a, str) and a.strip()]
-    arc_txt = "\n".join(f"{i}. {a}" for i, a in enumerate(arc, 1))
-    # 2) Les nœuds, chapitre par chapitre (sinon la réponse dépasse la place du modèle et se coupe)
-    def chapitre(x: dict) -> int:
-        """intro et p0_* → 0 ; e<k>…, r<k>…, p<k>_* → k ; fins → n."""
-        if x["id"] == "intro":
-            return 0
-        if x["id"].startswith("fin"):
-            return n
-        return int(re.match(r"[a-z]+(\d+)", x["id"]).group(1))
-    groupes: dict[int, list[dict]] = {}
-    for x in a_ecrire:
-        groupes.setdefault(chapitre(x), []).append(x)
-    par_id: dict = {}
-    deja = ""
-    for c in sorted(groupes):
-        squelette = "\n".join(f"- {x['id']} : {x['role']}" for x in groupes[c])
-        r = llm_json(regles_ecriture(h), base + (
-            f"\nArc de l'histoire :\n{arc_txt}\n\n"
-            + (f"Déjà prévu (nœuds précédents) :\n{deja}\n\n" if deja else "")
-            + f"Voici les nœuds du chapitre {c + 1} (structure imposée), dans l'ordre :\n{squelette}\n\n"
-            "Pour CHAQUE nœud (même id, même ordre) : « titre » court (pour un libellé de choix : le texte exact du "
-            "choix, 3 à 8 mots), « resume » de 1 à 3 phrases (ce qui se passe), et « fiches » = les noms exacts des "
-            f"fiches présentes, pris parmi : {noms}. Suis l'arc et enchaîne avec ce qui est déjà prévu."
-        ), SCHEMA_PLAN_NOEUDS, 2500)
-        for x in r.get("noeuds", []):
-            if isinstance(x, dict) and x.get("id"):
-                par_id[x["id"]] = x
-        deja += "".join(f"- {x['id']} : {par_id.get(x['id'], {}).get('resume', '')}\n" for x in groupes[c]
-                        if x["kind"] in ("intro", "recit", "situation", "resultat", "rencontre"))
-        deja = deja[-2500:]
-        pb.patch(H, h["id"], {"travail": f"Plan : chapitre {c + 1} sur {len(groupes)}"})
-    plan = {"titre": tete.get("titre", ""), "description": tete.get("description", ""),
-            "couverture_en": tete.get("couverture_en", ""), "arc": arc}
-    sortie = []
-    for x in noeuds:
-        p = par_id.get(x["id"], {})
-        sortie.append({**{k: x[k] for k in ("id", "kind", "role", "suite", "choix", "hasard", "objets", "aiguillage") if k in x},
-                       "titre": (p.get("titre") or x["id"]).strip(), "resume": (p.get("resume") or "").strip(),
-                       "fiches": [f for f in p.get("fiches", []) if isinstance(f, str)]})
-    sortie[0]["arc"] = [a.strip() for a in plan.get("arc", []) if isinstance(a, str) and a.strip()]
-    sortie[0]["inventaire"] = inv  # objets du pack (étoiles cachées + objets trouvés, avec leur fiche)
-    titre = (h.get("titre") or "").strip() or plan["titre"].strip()
+
+
+def liste_arc(tete: dict) -> list[str]:
+    return [a.strip() for a in tete.get("arc", []) if isinstance(a, str) and a.strip()]
+
+
+def plan_interactif(pb: PB, h: dict, u: dict, fiches: list[dict]) -> None:
+    """Une nouvelle quête à choix."""
+    noeuds, inv, etapes, defis = structure(h, fiches, interactif.lire_defis(h.get("defi")))
+    base = consigne_interactive(h, u, fiches, defis)
+    tete = demander_arc(h, base, len(etapes) - 1)
+    arc = liste_arc(tete)
+    sortie = ecrire_noeuds(pb, h, base, fiches, noeuds, len(etapes) - 1, arc, {}, {})
+    sortie[0].update({"arc": arc, "inventaire": inv, "etapes": etapes})  # inventaire : objets du pack, avec leur fiche
+    titre = (h.get("titre") or "").strip() or tete.get("titre", "").strip()
     pb.patch(H, h["id"], {"plan": sortie, "titre": titre, "annonce": h.get("annonce") or f"{titre}.",
-                          "description": plan["description"].strip(), "couverture_en": plan["couverture_en"].strip(),
-                          "travail": "", "erreur": ""})
+                          "description": tete.get("description", "").strip(), "couverture_en": tete.get("couverture_en", "").strip()})
+    aligner(pb, h["id"], sortie)
+    pb.patch(H, h["id"], {"travail": "", "erreur": ""})
 
 
-def faire_plan(pb: PB, hid: str, _args: dict) -> None:
+def modifier_interactif(pb: PB, h: dict, u: dict, fiches: list[dict], args: dict) -> None:
+    """Ajoute, retire ou refait des étapes. Le code recalcule les chemins ; seuls les textes manquants sont écrits."""
+    plan = avec_cles(h["plan"])
+    etapes = interactif.etapes_du_plan(plan)
+    arc = list(plan[0].get("arc") or [])
+    n = len(etapes) - 1
+    action, k = args["action"], int(args.get("etape") or 0)
+    corresp = {j: j for j in range(n + 1)}
+    refaits: set[str] = set()
+    if action == "ajouter":
+        if n >= interactif.ETAPES_MAX:
+            raise RuntimeError(f"{interactif.ETAPES_MAX} étapes au plus.")
+        if not 0 <= k <= n:
+            raise RuntimeError("Étape inconnue.")
+        etapes = interactif.ajouter_etape(etapes, k)
+        corresp = {j: j if j <= k else j + 1 for j in range(n + 1)}
+    elif action == "retirer":
+        if n <= 2:
+            raise RuntimeError("Une histoire à choix garde au moins 2 étapes.")
+        if not 1 <= k <= n:
+            raise RuntimeError("Étape inconnue.")
+        etapes = interactif.retirer_etape(etapes, k)
+        corresp = {j: j if j < k else j - 1 for j in range(n + 1) if j != k}
+    else:
+        cibles = args.get("cibles")
+        refaits = {x["cle"] for x in plan if x["kind"] != "aiguillage" and (x["cle"] in cibles if cibles else not x.get("verrou"))}
+        if not refaits:
+            raise RuntimeError("Toutes les étapes sont verrouillées : ouvre le cadenas de celles à refaire.")
+    # Les défis suivent leur étape
+    bruts = {j or n: d for j, d in interactif.lire_defis(h.get("defi")).items()}
+    bruts = {corresp[j]: {**d, "etape": corresp[j]} for j, d in bruts.items() if j in corresp}
+    noeuds, inv, etapes, defis = structure(h, fiches, bruts, etapes)
+    n = len(etapes) - 1
+    par_id = {x["id"]: x for x in noeuds}
+    garde, anciens, changees = {}, {}, set()
+    for x in plan:
+        ident = interactif.renommer(x["id"], corresp)
+        if x["kind"] == "situation" and ident in par_id:
+            avant = x.get("defi") or any(y["id"] == x["id"].replace("e", "d") + "_tour" for y in plan)
+            apres = par_id[ident].get("defi")
+            if bool(avant) != bool(apres) or (isinstance(avant, str) and avant != apres):
+                changees.add(interactif.chapitre(ident, n))  # défi ajouté, retiré ou changé : l'étape est à réécrire
+    for x in plan:
+        ident = interactif.renommer(x["id"], corresp)
+        if x["kind"] == "aiguillage" or ident not in par_id:
+            continue
+        if x["cle"] in refaits or (ident[0] in "erd" and interactif.chapitre(ident, n) in changees):
+            anciens[ident] = f"{x['titre']}. {x['resume']}"
+        else:
+            garde[ident] = {c: x.get(c) for c in ("titre", "resume", "fiches", "cle", "verrou")}
+    base = consigne_interactive(h, u, fiches, defis)
+    if action == "retirer":
+        arc = arc[:k] + arc[k + 1:]
+    elif action == "ajouter":
+        voisins = " ".join(f"Chapitre {t} : « {arc[i]} »" for t, i in (("d'avant", k), ("d'après", k + 1)) if i < len(arc))
+        r = llm_json(regles_ecriture(h), base + f"\nOn ajoute un chapitre à l'arc. {voisins}\n« chapitre » : le nouveau chapitre, en une "
+                     "phrase, avec une difficulté nouvelle, qui s'enchaîne avec ses voisins.",
+                     {"type": "object", "properties": {"chapitre": {"type": "string"}}, "required": ["chapitre"]}, 300)
+        arc.insert(k + 1, r["chapitre"].strip())
+    elif not args.get("cibles"):
+        fixes = {c: a for c, a in enumerate(arc) if all(x["id"] in garde for x in noeuds if x["kind"] != "aiguillage" and interactif.chapitre(x["id"], n) == c)}
+        neuf = liste_arc(demander_arc(h, base, n, fixes))
+        if len(neuf) == n + 1:
+            arc = [fixes.get(c, a) for c, a in enumerate(neuf)]
+    sortie = ecrire_noeuds(pb, h, base, fiches, noeuds, n, arc, garde, anciens)
+    sortie[0].update({"arc": arc, "inventaire": inv, "etapes": etapes})
+    # Le plan d'abord : si on s'arrête ici, aucune scène n'est perdue (elles sont rangées avant chaque écriture et chaque pack)
+    pb.patch(H, h["id"], {"plan": sortie, "nb_scenes": n, "defi": [bruts[j] for j in sorted(bruts)]})
+    aligner(pb, h["id"], sortie)
+    pb.patch(H, h["id"], {"travail": "", "erreur": ""})
+
+
+def refaire_simple(pb: PB, h: dict, u: dict, fiches: list[dict], args: dict) -> None:
+    """Histoire simple : de nouvelles étapes à la place de celles qui ne sont pas verrouillées (ou des seules « cibles »)."""
+    plan = avec_cles(h["plan"])
+    cibles = args.get("cibles")
+    a_refaire = [i for i, p in enumerate(plan) if (p["cle"] in cibles if cibles else not p.get("verrou"))]
+    if not a_refaire:
+        raise RuntimeError("Toutes les étapes sont verrouillées : ouvre le cadenas de celles à refaire.")
+    noms = ", ".join(f["nom"] for f in fiches) or "aucune (invente si besoin)"
+    lignes, refuse = [], []
+    for i, p in enumerate(plan):
+        if i in a_refaire:
+            lignes.append(f"{i + 1}. [À ÉCRIRE]")
+            if p.get("resume"):
+                refuse.append(f"- {p['titre']} : {p['resume']}")
+        else:
+            lignes.append(f"{i + 1}. {p['titre']} : {p['resume']}")
+    c = len(a_refaire)
+    schema = {"type": "object", "properties": {"scenes": {**SCHEMA_PLAN["properties"]["scenes"], "minItems": c, "maxItems": c}}, "required": ["scenes"]}
+    r = llm_json(regles_ecriture(h), (
+        f"{contexte_univers(u, fiches)}\n\n"
+        f"Titre : {h.get('titre', '')}\nIdée de l'histoire : {h.get('idee') or 'libre, une aventure douce et drôle'}\n\n"
+        "Voici le plan d'une histoire SIMPLE (sans choix), une ligne par scène :\n" + "\n".join(lignes) + "\n\n"
+        + ("Version refusée de ces scènes (propose autre chose) :\n" + "\n".join(refuse) + "\n\n" if refuse else "")
+        + f"Écris seulement les {c} scènes marquées [À ÉCRIRE], dans l'ordre. Les autres sont fixées : enchaîne avec celle d'avant "
+        "et amène celle d'après, sans les répéter. La dernière scène du plan est une fin heureuse et apaisante. "
+        "Pour chaque scène : un titre court, un résumé de 2 ou 3 phrases (ce qui se passe, qui agit, où), "
+        f"et « fiches » = les noms exacts des fiches présentes dans la scène, pris parmi : {noms}."
+    ), schema, 2000)
+    neuves = r.get("scenes", [])
+    if len(neuves) < c:
+        raise RuntimeError("Le modèle n'a pas proposé toutes les étapes demandées, relance.")
+    for i, x in zip(a_refaire, neuves):
+        plan[i] = {"cle": cle_neuve(), "titre": x["titre"].strip(), "resume": x["resume"].strip(),
+                   "fiches": [f for f in x.get("fiches", []) if isinstance(f, str)]}
+    pb.patch(H, h["id"], {"plan": plan})
+    aligner(pb, h["id"], plan)
+    pb.patch(H, h["id"], {"travail": "", "erreur": ""})
+
+
+def faire_plan(pb: PB, hid: str, args: dict) -> None:
+    """Sans action : un nouveau plan. action = refaire (cibles, sinon tout ce qui n'est pas verrouillé), ajouter ou retirer (etape)."""
     h = pb.get(H, hid, "univers,fiches")
     u = h["expand"]["univers"]
     fiches = h.get("expand", {}).get("fiches", [])
+    if args.get("action"):
+        if not h.get("plan"):
+            raise RuntimeError("Pas encore de plan.")
+        if any("kind" in p for p in h["plan"]):
+            return modifier_interactif(pb, h, u, fiches, args)
+        return refaire_simple(pb, h, u, fiches, args)
     if h.get("mode") == "interactive":
         return plan_interactif(pb, h, u, fiches)
     n = max(3, min(20, int(h.get("nb_scenes") or 8)))
@@ -384,7 +549,7 @@ def faire_plan(pb: PB, hid: str, _args: dict) -> None:
         "remplace par leurs images), et décris l'action, le cadrage et l'ambiance."
     )
     plan = llm_json(regles_ecriture(h), user, SCHEMA_PLAN, 2000)
-    scenes = [{"titre": s["titre"].strip(), "resume": s["resume"].strip(),
+    scenes = [{"cle": cle_neuve(), "titre": s["titre"].strip(), "resume": s["resume"].strip(),
                "fiches": [x for x in s.get("fiches", []) if isinstance(x, str)]} for s in plan["scenes"]]
     titre = (h.get("titre") or "").strip() or plan["titre"].strip()
     pb.patch(H, hid, {
@@ -393,9 +558,9 @@ def faire_plan(pb: PB, hid: str, _args: dict) -> None:
         "annonce": h.get("annonce") or f"{titre}.",
         "description": plan["description"].strip(),
         "couverture_en": plan["couverture_en"].strip(),
-        "travail": "",
-        "erreur": "",
     })
+    aligner(pb, hid, scenes)
+    pb.patch(H, hid, {"travail": "", "erreur": ""})
 
 
 LONGUEURS = {"intro": "entre 120 et 200 mots", "recit": "entre 120 et 200 mots, sans proposer de choix",
@@ -416,18 +581,16 @@ def ecrire_scenes(pb: PB, hid: str, args: dict) -> None:
     if not plan:
         raise RuntimeError("Pas encore de plan : propose ou écris d'abord le plan.")
     inter = any("kind" in p for p in plan)
+    plan = avec_cles(plan)
     # Scène n° ordre = nœud plan[ordre - 1] ; les aiguillages (silencieux) n'ont pas de scène
-    valides = [i for i, p in enumerate(plan, 1) if p.get("kind") != "aiguillage"]
-    existantes = {int(s["ordre"]): s for s in pb.list(S, f'histoire = "{hid}"', "ordre")}
-    cible = args.get("scene")
+    existantes = aligner(pb, hid, plan)
+    cible = next((i for i, p in enumerate(plan, 1) if p["cle"] == args.get("cle")), None)
     if cible is None:
-        for ordre, sc in list(existantes.items()):
-            if ordre not in valides:
-                pb.delete(S, sc["id"])
-                del existantes[ordre]
-        a_faire = [i for i in valides if not (existantes.get(i) or {}).get("texte")]
+        if args.get("cle"):
+            raise RuntimeError("Cette scène n'est plus dans le plan.")
+        a_faire = [i for i, p in enumerate(plan, 1) if p.get("kind") != "aiguillage" and not (existantes.get(i) or {}).get("texte")]
     else:
-        a_faire = [int(cible)]
+        a_faire = [cible]
     index = {p.get("id"): i for i, p in enumerate(plan, 1)}
     parents: dict = {}
     for i, p in enumerate(plan, 1):
@@ -445,7 +608,7 @@ def ecrire_scenes(pb: PB, hid: str, args: dict) -> None:
         presentes = [par_nom[n.lower()] for n in p.get("fiches", []) if n.lower() in par_nom]
         if p.get("kind") == "entree":
             # Entrée de menu : le libellé du choix, lu par la console
-            data = {"histoire": hid, "ordre": i, "titre": p["titre"], "texte": p["titre"].rstrip(".") + ".",
+            data = {"histoire": hid, "ordre": i, "cle": p["cle"], "titre": p["titre"], "texte": p["titre"].rstrip(".") + ".",
                     "prompt_en": "", "fiches": []}
         else:
             if inter:
@@ -481,7 +644,7 @@ def ecrire_scenes(pb: PB, hid: str, args: dict) -> None:
                 "expression, place dans le cadre, cadrage, lumière, et les éléments qui ne sont pas des fiches."
             )
             r = llm_json(regles_ecriture(h), user, SCHEMA_SCENE, 1200)
-            data = {"histoire": hid, "ordre": i, "titre": p["titre"], "texte": r["texte"].strip(),
+            data = {"histoire": hid, "ordre": i, "cle": p["cle"], "titre": p["titre"], "texte": r["texte"].strip(),
                     "prompt_en": r["image_en"].strip(), "fiches": [f["id"] for f in presentes]}
         if i in existantes:
             existantes[i] = pb.patch(S, existantes[i]["id"], data)
@@ -541,9 +704,8 @@ def slug(text: str) -> str:
 def fabriquer_pack(pb: PB, hid: str, _args: dict) -> None:
     h = pb.get(H, hid, "univers")
     nom_univers = h.get("expand", {}).get("univers", {}).get("nom", "")
-    scenes = sorted(pb.list(S, f'histoire = "{hid}"', "ordre"), key=lambda s: int(s["ordre"]))
-    for s in scenes:
-        s["ordre"] = int(s["ordre"])
+    plan = avec_cles(h.get("plan") or [])
+    scenes = [{**sc, "ordre": i} for i, sc in sorted(aligner(pb, hid, plan).items())]
     if not scenes:
         raise RuntimeError("Aucune scène écrite.")
     vides = [str(s["ordre"]) for s in scenes if not (s.get("texte") or "").strip()]
@@ -551,8 +713,9 @@ def fabriquer_pack(pb: PB, hid: str, _args: dict) -> None:
         raise RuntimeError(f"Scènes sans texte : {', '.join(vides)}")
     if not h.get("uuid"):
         h = pb.patch(H, hid, {"uuid": str(uuid.uuid4())})
-    plan = h.get("plan") or []
     par_ordre = {s["ordre"]: s for s in scenes}
+    if len(par_ordre) < sum(1 for p in plan if p.get("kind") != "aiguillage"):
+        raise RuntimeError("Des étapes du plan ne sont pas encore écrites : « Écrire les manquantes », puis refais le pack.")
     inventaire: list[dict] = []
     if any("kind" in p for p in plan):
         # Histoire interactive : le graphe vient du plan, les textes des scènes (scène n° = nœud n°)
@@ -648,7 +811,7 @@ def fabriquer_pack(pb: PB, hid: str, _args: dict) -> None:
 
 
 # ── File des travaux ───────────────────────────────────────────────────────────
-TRAVAUX = {"plan": (faire_plan, "Plan"), "ecrire": (ecrire_scenes, "Écriture"), "pack": (fabriquer_pack, "Pack")}
+TRAVAUX = {"plan": (faire_plan, "Plan"), "ranger": (ranger, "Rangement"), "ecrire": (ecrire_scenes, "Écriture"), "pack": (fabriquer_pack, "Pack")}
 file_travaux: queue.Queue = queue.Queue()
 en_file: dict[str, str] = {}  # histoire -> type de travail (en attente ou en cours)
 verrou = threading.Lock()

@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import itertools
 import json
 import struct
 import sys
@@ -11,7 +12,8 @@ import wave
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-recu: dict = {"images": []}
+recu: dict = {"images": [], "voix": []}
+numero = itertools.count(1)  # chaque texte rendu est différent : on voit ce qui a été réécrit
 
 
 def png(w: int, h: int) -> bytes:
@@ -36,7 +38,7 @@ def selon_schema(s: dict, nom: str = "", ids: list | None = None):
         if nom == "noeuds":
             return [{**selon_schema(s["items"]), "id": i} for i in ids or []]
         return [selon_schema(s["items"], nom) for _ in range(max(3, s.get("minItems", 0)))]
-    return "Ardoise" if nom == "fiches" else f"Ardoise avance ({nom or 'texte'})."
+    return "Ardoise" if nom == "fiches" else f"Ardoise avance ({nom or 'texte'} {next(numero)})."
 
 
 class Faux(BaseHTTPRequestHandler):

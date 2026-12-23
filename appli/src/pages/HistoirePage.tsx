@@ -1,24 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Download, Send, ImageIcon, Loader2, Package, PenLine, Plus, RefreshCw, Sparkles, Trash2, Wand2, X, HardDrive } from "lucide-react";
+import { Download, Send, ImageIcon, Loader2, Package, PenLine, RefreshCw, Sparkles, Trash2, Wand2, X, HardDrive } from "lucide-react";
 import { Button, Card, Input, Label } from "../components/ui";
 import { Fiche, FicheType, TYPES, Univers, usageObjet, currentUser, fileUrl, getUnivers, listFiches, messageErreur } from "../lib/pb";
 import { LIBELLES, demanderDessin, imageTravail, listeTravaux, supprimerTravail } from "../lib/images";
 import {
-  DEFI_VIDE, Defi, Histoire, lireDefis, VOIX_PIPER, PlanScene, Scene, TAILLE_COUVERTURE, TAILLE_SCENE, conteur, deleteHistoire, getHistoire, listScenes,
+  DEFI_VIDE, Defi, Histoire, Travail, avecCles, cleScene, lireDefis, VOIX_PIPER, PlanScene, Scene, TAILLE_COUVERTURE, TAILLE_SCENE, conteur, deleteHistoire, getHistoire, listScenes,
   promptCouverture, promptEcranTitre, telechargerSd, copierSurCarte, copieDirectePossible, TAILLE_TITRE, promptScene, referencesScene, MAX_REFERENCES, saveHistoire, saveScene, simuler, travailBloque,
 } from "../lib/histoires";
+import PlanEditeur, { LIBELLE_NOEUD } from "../components/PlanEditeur";
 import { go } from "../lib/route";
 import { Depot, depotDe, lireDepots, publierHistoire } from "../lib/store";
 import { cn } from "../lib/utils";
 
 const zone = "w-full rounded-lg border border-input bg-card p-2 text-sm";
-const LIBELLE_NOEUD: Record<string, string> = { intro: "Début", recit: "Récit", situation: "Étape", entree: "Choix", resultat: "Suite", fin: "Fin",
-  rencontre: "Défi", preparation: "Avant le défi", tour: "Tour", tirage: "Au hasard" };
-const AIGUILLAGES_DEFI: Record<string, string> = {
-  init: "Aiguillage : cœurs de départ selon les contretemps de la route (0, 1 ou 2)",
-  verif: "Aiguillage : défi gagné ? Sinon l'adversaire (ou l'épreuve) répond",
-  verif_heros: "Aiguillage : plus de cœurs ? Repli en douceur et la quête continue, sinon nouveau tour",
-};
 const TYPES_DEFI: { v: Defi["type"]; t: string; jauges: string }[] = [
   { v: "", t: "Aucun", jauges: "" },
   { v: "combat", t: "Combat", jauges: "cœurs du héros contre cœurs de l'adversaire" },
@@ -331,7 +325,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
   const appliquer = useCallback((n: Histoire) => {
     setH(n);
     setIdee({ titre: n.titre, idee: n.idee, age: n.age || 6, nb_scenes: n.nb_scenes || 8, fiches: n.fiches || [], mode: n.mode || "simple", recits: n.recits ?? 2, defi: lireDefis(n.defi, n.nb_scenes || 3) });
-    setPlan(n.plan || []);
+    setPlan(avecCles(n.plan));
     setAnnonce(n.annonce);
     setDescription(n.description);
   }, []);
@@ -427,7 +421,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
 
   const occupe = !!h.travail && !travailBloque(h);
   const inter = plan.some((p) => p.kind);
-  const lancer = async (travail: "plan" | "ecrire" | "pack", donnees: Partial<Histoire>, extra: Record<string, unknown> = {}) => {
+  const lancer = async (travail: Travail, donnees: Partial<Histoire>, extra: Record<string, unknown> = {}) => {
     setErr(""); setMsg("");
     try {
       appliquer(await saveHistoire(h.id, { ...donnees, travail: "Envoi au conteur…", erreur: "" }));
@@ -485,18 +479,13 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
     go(`/u/${univers}/histoires`);
   };
 
-  const majScene = (i: number, data: Partial<PlanScene>) => setPlan((p) => p.map((x, j) => (j === i ? { ...x, ...data } : x)));
-  const deplacer = (i: number, d: number) => setPlan((p) => {
-    const n = [...p];
-    [n[i], n[i + d]] = [n[i + d], n[i]];
-    return n;
-  });
   const sansImage = scenes.filter((s) => !s.image && !s.image_job && s.prompt_en).length;
   const ecrites = scenes.filter((s) => s.texte.trim()).length;
   const aEcrire = inter ? plan.filter((p) => p.kind !== "aiguillage").length : plan.length;
   const sim = inter ? simuler(plan, 500) : null;
-  const nomObjet = (cle: string) => plan[0]?.inventaire?.find((o) => o.id === cle)?.nom ?? cle;
-  const planModifie = JSON.stringify(plan) !== JSON.stringify(h.plan || []) || annonce !== h.annonce || description !== h.description || idee.titre !== h.titre;
+  const suite = (p: PlanScene[]) => p.map((x) => x.cle).join();
+  const rangement = scenes.length > 0 && suite(plan) !== suite(avecCles(h.plan)); // étapes déplacées ou retirées : les scènes suivent
+  const planModifie = JSON.stringify(plan) !== JSON.stringify(avecCles(h.plan)) || annonce !== h.annonce || description !== h.description || idee.titre !== h.titre;
 
   return (
     <div className="space-y-4">
@@ -579,7 +568,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
         </div>
         <Button className="w-full" disabled={occupe || !idee.idee.trim()}
           onClick={() => {
-            if (plan.length && !window.confirm("Remplacer le plan actuel par un nouveau plan ? (les scènes déjà écrites restent jusqu'à la prochaine écriture)")) return;
+            if (plan.length && !window.confirm("Remplacer TOUT le plan, même les étapes verrouillées ? Les scènes déjà écrites, leurs images et leurs enregistrements seront effacés. Pour garder des étapes, verrouille-les et utilise « Refaire » dans le plan.")) return;
             lancer("plan", idee);
           }}>
           <Sparkles className="h-4 w-4" />{plan.length ? "Proposer un autre plan" : "Proposer un plan"}
@@ -598,64 +587,15 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
               <ol className="list-decimal space-y-0.5 pl-5 text-muted-foreground">{plan[0].arc.map((a, i) => <li key={i}>{a}</li>)}</ol>
             </div>
           )}
-          {inter ? (
-            <>
-              <ol className="space-y-1.5">
-                {plan.map((p, i) => (
-                  p.kind === "aiguillage" ? (
-                    <li key={i} className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">
-                      {AIGUILLAGES_DEFI[(p.id ?? "").replace(/^d\d+_/, "")] ?? <>Aiguillage : belle fin avec assez de bonnes idées ({p.choix?.[0]?.si?.[0]?.[2]} étoiles ou plus), sinon fin douce</>}
-                    </li>
-                  ) : (
-                    <li key={i} className={cn("space-y-1 rounded-lg p-2", p.kind === "entree" ? "ml-6 border border-primary/40" : p.kind === "resultat" ? "ml-10 bg-muted" : "bg-muted")}>
-                      <div className="flex items-center gap-2">
-                        <span className="shrink-0 rounded-full bg-card px-2 py-0.5 text-[10px] font-bold uppercase text-primary">{LIBELLE_NOEUD[p.kind ?? ""] ?? p.kind}</span>
-                        <Input value={p.titre} onChange={(e) => majScene(i, { titre: e.target.value })} aria-label={`Titre ${p.id}`} className="h-8 flex-1" />
-                      </div>
-                      {p.kind !== "entree" && (
-                        <textarea rows={2} value={p.resume} onChange={(e) => majScene(i, { resume: e.target.value })} className={zone} aria-label={`Résumé ${p.id}`} />
-                      )}
-                      {(p.objets ?? []).filter(([o]) => o !== "etoiles").map(([o, op, v]) => (
-                        <p key={o + op} className="text-xs text-muted-foreground">{/^[oj]\d/.test(o)
-                          ? `${op === "-=" ? "Utilise" : op === "+=" ? "Jauge +1" : "Trouve"} : ${nomObjet(o)}`
-                          : `${nomObjet(o)} ${op === "=" ? "=" : op === "+=" ? "+" : "−"} ${v}`}</p>
-                      ))}
-                      {p.hasard && <p className="text-xs text-muted-foreground">🎲 Au hasard : {p.hasard.map((c) => `${plan.find((x) => x.id === c.scene)?.titre ?? c.scene} (${c.poids ?? 1})`).join(" · ")}</p>}
-                      {(p.objets ?? []).some(([o]) => o === "etoiles") && <p className="text-xs text-muted-foreground">⭐ bonne idée</p>}
-                    </li>
-                  )
-                ))}
-              </ol>
-              {sim && (
-                <p className="rounded-lg bg-muted p-2 text-xs">
-                  Vérifié : pas d'impasse, les deux fins sont atteignables. En jouant au hasard : belle fin {sim.fin_belle ?? 0} %, fin douce {sim.fin_douce ?? 0} %.
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-          <ol className="space-y-2">
-            {plan.map((p, i) => (
-              <li key={i} className="space-y-1 rounded-lg bg-muted p-2">
-                <div className="flex items-center gap-1">
-                  <span className="w-6 text-center font-bold text-primary">{i + 1}</span>
-                  <Input value={p.titre} onChange={(e) => majScene(i, { titre: e.target.value })} aria-label={`Titre de la scène ${i + 1}`} className="flex-1" />
-                  <Button size="icon" variant="ghost" disabled={i === 0} onClick={() => deplacer(i, -1)} aria-label="Monter"><ArrowUp className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" disabled={i === plan.length - 1} onClick={() => deplacer(i, 1)} aria-label="Descendre"><ArrowDown className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" onClick={() => setPlan(plan.filter((_, j) => j !== i))} aria-label="Retirer la scène"><Trash2 className="h-4 w-4" /></Button>
-                </div>
-                <textarea rows={3} value={p.resume} onChange={(e) => majScene(i, { resume: e.target.value })} className={zone} aria-label={`Résumé de la scène ${i + 1}`} />
-                {p.fiches.length > 0 && <p className="text-xs text-muted-foreground">Avec : {p.fiches.join(", ")}</p>}
-              </li>
-            ))}
-          </ol>
-          <Button variant="outline" className="w-full" onClick={() => setPlan([...plan, { titre: "Nouvelle scène", resume: "", fiches: [] }])}>
-            <Plus className="h-4 w-4" />Ajouter une scène
-          </Button>
-            </>
+          <PlanEditeur plan={plan} disabled={occupe} onChange={setPlan} ecrites={new Set(scenes.filter((s) => s.texte.trim()).map(cleScene))}
+            onAction={(a) => lancer("plan", { ...idee, ...brouillonPlan }, { ...a })} />
+          {sim && (
+            <p className="rounded-lg bg-muted p-2 text-xs">
+              Vérifié : pas d'impasse, les deux fins sont atteignables. En jouant au hasard : belle fin {sim.fin_belle ?? 0} %, fin douce {sim.fin_douce ?? 0} %.
+            </p>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" className="h-auto min-h-10 whitespace-normal py-2 leading-tight" disabled={!planModifie || occupe} onClick={() => enregistrer(brouillonPlan)}>Enregistrer le plan</Button>
+            <Button variant="outline" className="h-auto min-h-10 whitespace-normal py-2 leading-tight" disabled={!planModifie || occupe} onClick={() => (rangement ? lancer("ranger", brouillonPlan) : enregistrer(brouillonPlan))}>Enregistrer le plan</Button>
             <Button className="h-auto min-h-10 whitespace-normal py-2 leading-tight" disabled={occupe || !plan.length} onClick={() => lancer("ecrire", brouillonPlan)}>
               <PenLine className="h-4 w-4" />{ecrites ? "Écrire les manquantes" : "Écrire les scènes"}
             </Button>
@@ -676,7 +616,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
                 candidats={[...s.fiches, ...h.fiches.filter((x) => !s.fiches.includes(x))].map((id) => fiches.find((f) => f.id === id)).filter((f): f is Fiche => !!f && !!f.image && !(f.type === "objet" && usageObjet(f) === "jauge"))}
                 onSave={async (sc, data) => { const m = await saveScene(sc.id, data); setScenes((l) => l.map((x) => (x.id === m.id ? m : x))); }}
                 onIllustrer={illustrer} onAnnuler={annulerScene}
-                onReecrire={(sc, consigne) => lancer("ecrire", {}, { scene: sc.ordre, consigne })} />
+                onReecrire={(sc, consigne) => lancer("ecrire", {}, { cle: cleScene(sc), consigne })} />
             ))}
           </div>
         </Section>
