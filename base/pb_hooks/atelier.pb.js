@@ -64,3 +64,7 @@ routerAdd("POST", "/api/pin-login", (e) => {
 
 // Utilisée par atelier.py avant de relayer une demande vers le modèle de texte ou le conteur
 routerAdd("GET", "/api/atelier/acces", (e) => e.noContent(204), $apis.requireAuth("users"))
+routerAdd("GET", "/api/atelier/acces-admin", (e) => {
+  if (!e.auth.getBool("admin")) throw new ForbiddenError("Réservé à un administrateur.")
+  return e.noContent(204)
+}, $apis.requireAuth("users"))

@@ -2,6 +2,7 @@
 """Lance l'Atelier d'histoires sur un seul ordinateur : python atelier.py
 
 - démarre PocketBase (la base de données, téléchargée au premier lancement), le conteur et la file d'images ;
+- démarre les moteurs de texte et d'images quand on en a besoin, chacun son tour (moteurs.py) ;
 - sert l'appli et relaie, à la même adresse : /api/ → PocketBase, /conteur/, /images/, /llm/ ;
 - arrête tout proprement avec Ctrl+C.
 
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,6 +33,8 @@ import webbrowser
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from moteurs import Moteurs, Souci, installer_programme, ouvrir_aiguillage
 
 RACINE = Path(__file__).resolve().parent
 SITE = RACINE / "appli" / "dist"
@@ -48,9 +52,14 @@ EMPREINTES = {  # checksums.txt de la version ci-dessus
 DEFAUTS = {
     "adresse": "127.0.0.1",
     "port": 8100,
-    "texte_url": "http://127.0.0.1:8080",
+    "modeles_dossier": "",
+    "texte_url": "",
+    "texte_options": "",
+    "texte_programme": "",
     "images_moteur": "sdcpp",
     "images_url": "",
+    "images_options": "",
+    "images_programme": "",
     "voix": "fr_FR-siwis-medium",
     "piper_url": "",
     "stores": "",
@@ -110,17 +119,47 @@ def pocketbase(donnees: Path) -> Path:
 
 
 # ---------- programmes lancés ----------
+def groupe_windows():
+    """Sous Windows, fermer la fenêtre tue l'Atelier sans prévenir : ce groupe ferme alors aussi ce qu'il a lancé."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Limites(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("temps", ctypes.c_int64 * 2), ("drapeaux", wintypes.DWORD), ("mini", ctypes.c_size_t), ("maxi", ctypes.c_size_t),
+                    ("actifs", wintypes.DWORD), ("affinite", ctypes.c_size_t), ("priorite", wintypes.DWORD), ("classe", wintypes.DWORD),
+                    ("io", ctypes.c_uint64 * 6), ("memoires", ctypes.c_size_t * 4)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    groupe = k.CreateJobObjectW(None, None)
+    limites = Limites(drapeaux=0x2000)  # KILL_ON_JOB_CLOSE
+    if not groupe or not k.SetInformationJobObject(groupe, 9, ctypes.byref(limites), ctypes.sizeof(limites)):
+        print("⚠ Ferme l'Atelier avec Ctrl+C plutôt qu'avec la croix de la fenêtre.", flush=True)
+        return None
+    return lambda p: k.AssignProcessToJobObject(groupe, int(p._handle))
+
+
 class Programmes:
     def __init__(self) -> None:
         self.liste: list[tuple[str, subprocess.Popen]] = []
         self.arret = threading.Event()
+        self.groupe = groupe_windows() if os.name == "nt" else None
 
-    def lancer(self, nom: str, commande: list, journal: Path, env: dict | None = None) -> None:
+    def demarrer(self, commande: list, journal: Path, env: dict | None = None) -> subprocess.Popen:
         journal.parent.mkdir(parents=True, exist_ok=True)
         f = open(journal, "ab")  # noqa: SIM115 - gardé ouvert par le programme lancé
         p = subprocess.Popen([str(c) for c in commande], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", **(env or {})}, cwd=RACINE)
+                             env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", **(env or {})}, cwd=RACINE,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         f.close()
+        if self.groupe:
+            self.groupe(p)
+        return p
+
+    def lancer(self, nom: str, commande: list, journal: Path, env: dict | None = None) -> None:
+        p = self.demarrer(commande, journal, env)
         self.liste.append((nom, p))
         threading.Thread(target=self._surveiller, args=(nom, p, journal), daemon=True).start()
 
@@ -161,6 +200,7 @@ class Relais(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 1000
     pb = conteur = images = texte = ""
+    moteurs: Moteurs
     local = True
 
     def log_message(self, *a):
@@ -176,13 +216,13 @@ class Relais(BaseHTTPRequestHandler):
         self.wfile.write(corps)
         self.close_connection = True
 
-    def _connecte(self) -> bool:
-        req = urllib.request.Request(self.pb + "/api/atelier/acces", headers={"Authorization": self.headers.get("Authorization", "")})
+    def _connecte(self, admin: bool = False) -> bool:
+        req = urllib.request.Request(self.pb + "/api/atelier/acces" + ("-admin" if admin else ""), headers={"Authorization": self.headers.get("Authorization", "")})
         try:
             with urllib.request.urlopen(req, timeout=10):
                 return True
-        except urllib.error.HTTPError:
-            self._erreur(401, "Connecte-toi avec ton code.")
+        except urllib.error.HTTPError as e:
+            self._erreur(403, "Réservé à un administrateur.") if e.code == 403 else self._erreur(401, "Connecte-toi avec ton code.")
         except OSError:
             self._erreur(503, "La base de données ne répond pas.")
         return False
@@ -193,8 +233,7 @@ class Relais(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(base)
         entetes = {k: v for k, v in self.headers.items() if k.lower() not in SAUT | {"host", "cookie", "accept-encoding"}}
         if not garder_jeton:
-            entetes.pop("Authorization", None)
-            entetes.pop("authorization", None)
+            entetes = {k: v for k, v in entetes.items() if k.lower() not in ("authorization", "origin", "referer")}
         n = int(self.headers.get("Content-Length") or 0)
         classe = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
         c = classe(u.netloc, timeout=attente)
@@ -251,6 +290,37 @@ class Relais(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
+    def _moteurs(self, action: str) -> None:
+        """Page Moteurs (administrateur seulement)."""
+        n = int(self.headers.get("Content-Length") or 0)
+        corps = self.rfile.read(min(n, 10_000))
+        if not self._connecte(admin=True):
+            return
+        m = self.moteurs
+        try:
+            d = json.loads(corps) if corps else {}
+            if self.command == "POST" and action == "telecharger":
+                m.telecharger(str(d["id"]), d.get("accepte") is True)
+            elif self.command == "POST" and action == "arreter":
+                m.arret_travail.set()
+            elif self.command == "POST" and action == "choisir":
+                m.choisir(str(d["id"]))
+            elif self.command == "POST" and action == "supprimer":
+                m.supprimer(str(d["id"]))
+            elif self.command != "GET" or action != "etat":
+                return self._erreur(404, "Introuvable")
+            rep = json.dumps(m.etat(), ensure_ascii=False).encode()
+        except Souci as e:
+            return self._erreur(400, str(e))
+        except (KeyError, ValueError, TypeError):
+            return self._erreur(400, "Demande invalide.")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(rep)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(rep)
+
     def traiter(self) -> None:
         # Appli réservée à ce PC : une page web piégée ne doit pas pouvoir s'y adresser sous un autre nom
         hote = urllib.parse.urlparse("//" + self.headers.get("Host", "")).hostname or ""
@@ -265,6 +335,8 @@ class Relais(BaseHTTPRequestHandler):
             return self._connecte() and self._relayer(self.conteur, p[len("/conteur"):])
         if p.startswith("/llm/"):
             return self._connecte() and self._relayer(self.texte, p[len("/llm"):], garder_jeton=False)
+        if p.startswith("/moteurs/"):
+            return self._moteurs(p[len("/moteurs/"):])
         if self.command in ("GET", "HEAD"):
             return self._fichier()
         self._erreur(404, "Introuvable")
@@ -276,17 +348,59 @@ def main() -> None:
     a = argparse.ArgumentParser(description="Lance l'Atelier d'histoires sur cet ordinateur.")
     a.add_argument("--donnees", default=os.environ.get("ATELIER_DONNEES", str(RACINE / "donnees")), help="dossier des données (à sauvegarder)")
     a.add_argument("--sans-navigateur", action="store_true", help="ne pas ouvrir le navigateur")
+    a.add_argument("--fenetre", action="store_true", help="lancé par une icône : garde la fenêtre ouverte si quelque chose ne va pas")
     args = a.parse_args()
+    if not args.fenetre:
+        return ouvrir(args)
+    if os.name == "nt":
+        os.system("title Atelier d'histoires")
+        # bibliothèques Microsoft livrées avec Python, utiles aussi aux moteurs
+        os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
+    try:
+        ouvrir(args)
+    except SystemExit as e:
+        if e.code:
+            print(f"\n{e.code}", flush=True)
+            input("\nAppuie sur Entrée pour fermer cette fenêtre.")
+    except Exception:  # noqa: BLE001 - sans ça, la fenêtre se fermerait avant qu'on ait pu lire
+        traceback.print_exc()
+        input("\nAppuie sur Entrée pour fermer cette fenêtre.")
+
+
+def ouvrir(args: argparse.Namespace) -> None:
     donnees = Path(args.donnees).resolve()
     donnees.mkdir(parents=True, exist_ok=True)
     r = lire_reglages(donnees)
+    port = r["port"]
+    adresse_locale = f"http://127.0.0.1:{port}"
+    try:  # double-clic alors que l'Atelier tourne déjà : on rouvre simplement la page
+        with urllib.request.urlopen(adresse_locale + "/api/atelier/etat", timeout=2) as rep:
+            if "premier" in json.load(rep):
+                print(f"L'Atelier est déjà ouvert : {adresse_locale}", flush=True)
+                if not args.sans_navigateur:
+                    webbrowser.open(f"http://localhost:{port}")
+                return
+    except (OSError, ValueError):
+        pass
+    if not shutil.which("ffmpeg") and os.name == "nt":
+        print("Premier démarrage : téléchargement de ffmpeg (environ 100 Mo)…", flush=True)
+        try:
+            exe = installer_programme(donnees / "moteurs", "windows_amd64", "ffmpeg")
+            os.environ["PATH"] = str(exe.parent) + os.pathsep + os.environ.get("PATH", "")
+        except (Souci, OSError) as e:
+            print("⚠", e, flush=True)
     if not shutil.which("ffmpeg"):
         print("⚠ ffmpeg est introuvable : l'écriture et les images marchent, mais pas la fabrication des packs (voir README).", flush=True)
-    port = r["port"]
     p_pb, p_conteur, p_images = port + 1, port + 2, port + 3
     pb = f"http://127.0.0.1:{p_pb}"
     journaux = donnees / "journaux"
     prog = Programmes()
+    moteurs = Moteurs(donnees, r, systeme(), prog.demarrer)
+    p_moteurs = port + 4
+    texte = r["texte_url"].rstrip("/") or f"http://127.0.0.1:{p_moteurs}/texte"
+    if not r["images_url"]:
+        r["images_moteur"] = "sdcpp"
+    images = r["images_url"].rstrip("/") or f"http://127.0.0.1:{p_moteurs}/images"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         exe = pocketbase(donnees)
@@ -295,13 +409,18 @@ def main() -> None:
                                    f"--migrationsDir={base / 'pb_migrations'}", "--automigrate=false"], journaux / "base.log")
         if not attendre(pb + "/api/health"):
             raise SystemExit(f"PocketBase n'a pas démarré. Le port {p_pb} est-il déjà pris ? Détails : {journaux / 'base.log'}")
+        try:
+            ouvrir_aiguillage(moteurs, p_moteurs)
+        except OSError as e:
+            raise SystemExit(f"Le port {p_moteurs} est déjà pris ({e}). Change « port » dans {donnees / 'reglages.json'}.") from None
         prog.lancer("Le conteur", [sys.executable, RACINE / "conteur" / "server.py"], journaux / "conteur.log", {
-            "HOST": "127.0.0.1", "PORT": str(p_conteur), "PB_URL": pb, "LLM_URL": r["texte_url"], "PIPER_URL": r["piper_url"],
+            "HOST": "127.0.0.1", "PORT": str(p_conteur), "PB_URL": pb, "LLM_URL": texte, "PIPER_URL": r["piper_url"],
             "PIPER_VOICE": r["voix"], "VOIX_DIR": str(donnees / "voix"), "STORES": r["stores"], "GITHUB_TOKEN": r["github_jeton"]})
         prog.lancer("La file d'images", [sys.executable, RACINE / "images" / "server.py"], journaux / "images.log", {
             "HOST": "127.0.0.1", "PORT": str(p_images), "PB_URL": pb, "IMAGES_DATA": str(donnees / "images"),
-            "IMAGES_MOTEUR": r["images_moteur"], "IMAGES_URL_MOTEUR": r["images_url"]})
-        Relais.pb, Relais.conteur, Relais.images, Relais.texte = pb, f"http://127.0.0.1:{p_conteur}", f"http://127.0.0.1:{p_images}", r["texte_url"].rstrip("/")
+            "IMAGES_MOTEUR": r["images_moteur"], "IMAGES_URL_MOTEUR": images})
+        Relais.pb, Relais.conteur, Relais.images, Relais.texte = pb, f"http://127.0.0.1:{p_conteur}", f"http://127.0.0.1:{p_images}", texte
+        Relais.moteurs = moteurs
         Relais.local = r["adresse"] in HOTES_LOCAUX
         try:
             serveur = ThreadingHTTPServer((r["adresse"], port), Relais)
@@ -309,7 +428,7 @@ def main() -> None:
             raise SystemExit(f"Le port {port} est déjà pris ({e}). L'Atelier tourne peut-être déjà ; sinon change « port » dans {donnees / 'reglages.json'}.") from None
         serveur.daemon_threads = True
         url = f"http://localhost:{port}"
-        print(f"\nL'Atelier d'histoires est ouvert : {url}\nDonnées : {donnees}\nPour l'arrêter : Ctrl+C dans cette fenêtre.\n", flush=True)
+        print(f"\nL'Atelier d'histoires est ouvert : {url}\nDonnées : {donnees}\nGarde cette fenêtre ouverte. Pour arrêter l'Atelier, ferme-la (ou Ctrl+C).\n", flush=True)
         if not args.sans_navigateur:
             webbrowser.open(url)
         serveur.serve_forever()
@@ -317,6 +436,7 @@ def main() -> None:
         pass
     finally:
         print("Arrêt…", flush=True)
+        moteurs.tout_arreter()
         prog.tout_arreter()
 
 

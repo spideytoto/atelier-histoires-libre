@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, LogOut, Store, Users } from "lucide-react";
+import { ArrowLeft, Cpu, LogOut, Store, Users } from "lucide-react";
 import ThemeToggle from "./components/ThemeToggle";
 import Notice from "./components/Notice";
 import AuthPage from "./pages/AuthPage";
@@ -9,11 +9,12 @@ import FichePage from "./pages/FichePage";
 import HistoirePage from "./pages/HistoirePage";
 import StorePage from "./pages/StorePage";
 import ComptesPage from "./pages/ComptesPage";
+import MoteursPage from "./pages/MoteursPage";
 import { lireDepots } from "./lib/store";
 import { currentUser, estAdmin, estType, logout, pb } from "./lib/pb";
 import { go, useRoute } from "./lib/route";
 
-/** Routes : #/ · #/u/<univers>[/<onglet>] · #/u/<univers>/f/<fiche> · #/u/<univers>/nouveau/<type> · #/u/<univers>/h/<histoire> · #/store · #/comptes */
+/** Routes : #/ · #/u/<univers>[/<onglet>] · #/u/<univers>/f/<fiche> · #/u/<univers>/nouveau/<type> · #/u/<univers>/h/<histoire> · #/store · #/comptes · #/moteurs */
 function Shell({ onLogout }: { onLogout: () => void }) {
   const [section, uid, a, b] = useRoute();
   let page = <UniversListPage />;
@@ -26,6 +27,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     back = "/";
   } else if (section === "comptes" && estAdmin()) {
     page = <ComptesPage />;
+    back = "/";
+  } else if (section === "moteurs" && estAdmin()) {
+    page = <MoteursPage />;
     back = "/";
   } else if (section === "u" && uid) {
     if (a === "f" && b) {
@@ -62,6 +66,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         )}
         <Notice />
         <ThemeToggle />
+        {estAdmin() && (
+          <button onClick={() => go("/moteurs")} aria-label="Moteurs" title="Moteurs (modèles de texte et d'images)" className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent">
+            <Cpu className="h-4 w-4" />
+          </button>
+        )}
         {estAdmin() && (
           <button onClick={() => go("/comptes")} aria-label="Comptes" title="Comptes" className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent">
             <Users className="h-4 w-4" />

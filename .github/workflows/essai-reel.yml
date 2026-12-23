@@ -1,0 +1,23 @@
+name: Essai avec de vrais modèles
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: appli/package-lock.json }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libvulkan1 && df -h / && free -h
+      - run: python -m pip install -r requirements.txt
+      - run: npm ci && npm run build
+        working-directory: appli
+      - run: python tests/essai_reel.py "$RUNNER_TEMP/essai"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: resultats, path: "${{ runner.temp }}/essai/resultats\n${{ runner.temp }}/essai/journaux", retention-days: 14 }

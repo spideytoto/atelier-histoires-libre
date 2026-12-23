@@ -7,7 +7,7 @@ const ATELIER = process.env.ATELIER_URL ?? "http://127.0.0.1:8100";
 export default defineConfig({
   server: {
     port: 8083,
-    proxy: Object.fromEntries(["/api", "/images", "/llm", "/conteur"].map((p) => [p, { target: ATELIER, changeOrigin: true }])),
+    proxy: Object.fromEntries(["/api", "/images", "/llm", "/conteur", "/moteurs/"].map((p) => [p, { target: ATELIER, changeOrigin: true }])),
   },
   plugins: [react()],
 });

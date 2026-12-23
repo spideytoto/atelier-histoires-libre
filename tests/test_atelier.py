@@ -23,13 +23,16 @@ from pathlib import Path
 import faux_moteurs
 
 RACINE = Path(__file__).resolve().parent.parent
+# Pour essayer un Atelier installé (Windows) : ATELIER_INSTALLE=dossier d'installation
+INSTALLE = Path(os.environ["ATELIER_INSTALLE"]) if os.environ.get("ATELIER_INSTALLE") else None
+LANCER = [str(INSTALLE / "python" / "python.exe"), str(INSTALLE / "atelier.py")] if INSTALLE else [sys.executable, str(RACINE / "atelier.py")]
 
 
 def port_libre() -> int:
-    """Un port dont les trois suivants sont libres aussi (atelier.py en utilise quatre)."""
+    """Un port dont les quatre suivants sont libres aussi (atelier.py en utilise cinq)."""
     for p in range(21000, 40000, 10):
         try:
-            for i in range(4):
+            for i in range(5):
                 with socket.socket() as s:
                     s.bind(("127.0.0.1", p + i))
             return p
@@ -42,16 +45,21 @@ class Essai(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.faux = faux_moteurs.demarrer()
-        threading.Thread(target=cls.faux.serve_forever, daemon=True).start()
+        cls.hub = faux_moteurs.demarrer(classe=faux_moteurs.FauxHub)
+        for s in (cls.faux, cls.hub):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
         moteurs = f"http://127.0.0.1:{cls.faux.server_port}"
         cls.tmp = tempfile.mkdtemp()
+        cls.journal = Path(cls.tmp) / "faux.log"
+        programme = str(RACINE / "tests" / "faux_programme.py")
         port = port_libre()
         cls.url = f"http://127.0.0.1:{port}"
         cls.atelier = subprocess.Popen(
-            [sys.executable, str(RACINE / "atelier.py"), "--sans-navigateur", "--donnees", cls.tmp],
-            env={**os.environ, "ATELIER_PORT": str(port), "ATELIER_TEXTE_URL": moteurs, "ATELIER_IMAGES_URL": moteurs,
+            [*LANCER, "--sans-navigateur", "--donnees", cls.tmp],
+            env={**os.environ, "ATELIER_PORT": str(port), "ATELIER_TEXTE_PROGRAMME": programme, "ATELIER_IMAGES_PROGRAMME": programme,
+                 "ATELIER_SOURCE_MODELES": f"http://127.0.0.1:{cls.hub.server_port}", "FAUX_JOURNAL": str(cls.journal), "MOTEURS_GRACE": "1",
                  "ATELIER_PIPER_URL": moteurs, "PYTHONUTF8": "1", "ATTENTE_SECONDES": "0.2"})
-        fin = time.time() + 120
+        fin = time.time() + 300
         while time.time() < fin:
             try:
                 urllib.request.urlopen(cls.url + "/api/atelier/etat", timeout=2).close()
@@ -67,6 +75,7 @@ class Essai(unittest.TestCase):
         cls.atelier.terminate()
         cls.atelier.wait(20)
         cls.faux.shutdown()
+        cls.hub.shutdown()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def appel(self, methode, chemin, corps=None, jeton=None, ctype="application/json", brut=False, entetes=None):
@@ -99,6 +108,9 @@ class Essai(unittest.TestCase):
                 return h
         self.fail(f"{nom} : trop long")
 
+    def notes(self, cle):
+        return [d[cle] for d in map(json.loads, self.journal.read_text(encoding="utf-8").splitlines()) if cle in d]
+
     def test_1_comptes(self):
         self.assertEqual(self.appel("GET", "/api/atelier/etat"), (200, {"premier": True}))
         self.assertEqual(self.appel("POST", "/api/atelier/compte", {"nom": "A", "pin": "1234"})[0], 400)
@@ -122,12 +134,60 @@ class Essai(unittest.TestCase):
         self.assertEqual(self.appel("POST", "/api/atelier/compte", {"nom": "Y", "pin": "EF1234"}, jeton=simple)[0], 403)
         self.assertEqual(self.appel("DELETE", f"/api/atelier/compte/{moi}", jeton=simple)[0], 403)
         self.assertGreaterEqual(self.appel("POST", "/api/collections/users/records", {"password": "12345678", "passwordConfirm": "12345678", "email": "a@b.fr"}, jeton="")[0], 400)
+        self.assertEqual(self.appel("GET", "/moteurs/etat", jeton=simple)[0], 403)
+        self.assertEqual(self.appel("GET", "/moteurs/etat", jeton="")[0], 401)
         self.assertEqual(self.appel("DELETE", f"/api/atelier/compte/{moi}", jeton=admin)[0], 204)
         # Dix codes faux : pause
         codes = [self.appel("POST", "/api/pin-login", {"pin": "ZZ0000"}, jeton="")[0] for _ in range(11)]
         self.assertEqual(codes, [400] * 10 + [429])
         type(self).jeton = admin
         type(self).moi = r["record"]["id"]
+
+    def installer(self, ident, **options):
+        code, e = self.appel("POST", "/moteurs/telecharger", {"id": ident, **options})
+        self.assertEqual(code, 200, e)
+        for _ in range(100):
+            time.sleep(0.2)
+            e = self.appel("GET", "/moteurs/etat")[1]
+            if e["travail"]["etat"] != "cours":
+                return e
+        self.fail("téléchargement trop long")
+
+    def test_1b_moteurs(self):
+        code, e = self.appel("GET", "/moteurs/etat")
+        self.assertEqual(code, 200, e)
+        self.assertEqual([(c["vram"], c["integree"]) for c in e["machine"]["cartes"]], [(6.0, False), (15.5, True)])
+        self.assertGreater(e["machine"]["ram"], 1)
+        # Sans modèle : un message clair, pas une panne
+        code, r = self.appel("POST", "/llm/v1/chat/completions", {"messages": []})
+        self.assertEqual(code, 500)
+        self.assertIn("page Moteurs", r["error"])
+        self.assertEqual(self.appel("POST", "/moteurs/choisir", {"id": "gemma-e4b"})[0], 400)
+        self.assertEqual(self.appel("POST", "/moteurs/telecharger", {"id": "klein-9b"})[0], 400)  # licence à accepter
+        # Empreinte fausse : rien n'est installé
+        faux_moteurs.FauxHub.pieges.add("gemma-4-E4B-it-Q4_K_M.gguf")
+        e = self.installer("gemma-e4b")
+        self.assertEqual((e["travail"]["etat"], e["choix"]["texte"]), ("erreur", ""), e["travail"])
+        faux_moteurs.FauxHub.pieges.clear()
+        for ident in ("gemma-e4b", "gemma-12b", "klein-4b"):
+            self.assertEqual(self.installer(ident)["travail"]["etat"], "fini")
+        e = self.installer("klein-9b-leger", accepte=True)
+        self.assertEqual(e["choix"], {"texte": "gemma-12b", "images": "klein-9b-leger"})
+        # Coupure au milieu : le téléchargement a repris au lieu de recommencer
+        self.assertIn(("gemma-4-12b-it-Q4_K_M.gguf", 2_000_000), faux_moteurs.FauxHub.portions)
+        # Supprimer un modèle garde le fichier partagé avec un autre
+        code, e = self.appel("POST", "/moteurs/supprimer", {"id": "klein-4b"})
+        self.assertEqual(code, 200, e)
+        self.assertEqual({m["id"] for m in e["modeles"] if m["present"]}, {"gemma-e4b", "gemma-12b", "klein-9b-leger"})
+        # Un modèle ajouté à la main apparaît
+        (Path(self.tmp) / "modeles" / "texte" / "le-mien.gguf").write_bytes(b"modele perso")
+        self.assertIn("perso:le-mien.gguf", {m["id"] for m in self.appel("GET", "/moteurs/etat")[1]["modeles"]})
+        # Un modèle qui refuse de démarrer : le dire
+        (Path(self.tmp) / "modeles" / "texte" / "casse.gguf").write_bytes(b"x")
+        self.assertEqual(self.appel("POST", "/moteurs/choisir", {"id": "perso:casse.gguf"})[0], 200)
+        code, r = self.appel("POST", "/llm/v1/chat/completions", {"messages": []})
+        self.assertIn("n'a pas démarré", r["error"])
+        self.assertEqual(self.appel("POST", "/moteurs/choisir", {"id": "gemma-12b"})[0], 200)
 
     def test_2_relais(self):
         self.assertEqual(self.appel("POST", "/llm/v1/chat/completions", {"messages": []}, jeton="")[0], 401)
@@ -157,9 +217,20 @@ class Essai(unittest.TestCase):
                 break
         self.assertEqual(etat["status"], "done", etat)
         self.assertTrue(self.appel("GET", f"/images/jobs/{j['id']}/image", brut=True)[1].startswith(b"\x89PNG"))
-        envoye = faux_moteurs.recu["images"][-1]
-        self.assertEqual((envoye["prompt"], len(envoye["ref_images"])), ("a dragon", 1))  # rien d'ajouté à la consigne
+        self.assertEqual((self.notes("dessin")[-1], self.notes("references")[-1]), ("a dragon", 1))  # rien d'ajouté à la consigne
+        self.assertEqual(self.notes("demarre")[-1], "images")
         self.assertEqual(self.appel("DELETE", f"/images/jobs/{j['id']}")[0], 200)
+        # Texte et dessin demandés ensemble : les deux aboutissent, un moteur après l'autre
+        for i in range(2):
+            self.assertEqual(self.appel("POST", f"/images/jobs?w=64&h=64&prompt=d{i}")[0], 201)
+            code, r = self.appel("POST", "/llm/v1/chat/completions", {"messages": [{"role": "user", "content": "bonjour"}]})
+            self.assertEqual((code, "choices" in r), (200, True), r)
+        for _ in range(150):
+            time.sleep(0.2)
+            jobs = self.appel("GET", "/images/jobs")[1]["jobs"]
+            if all(j["status"] == "done" for j in jobs):
+                break
+        self.assertEqual([j["status"] for j in jobs], ["done", "done"])
         for mode in ("simple", "interactive"):
             with self.subTest(mode):
                 h = self.creer("hist_histoires", proprietaire=self.moi, univers=u["id"], mode=mode, titre="Essai", idee="un œuf",
@@ -167,7 +238,7 @@ class Essai(unittest.TestCase):
                 h = self.travail("plan", h["id"])
                 self.assertGreaterEqual(len(h["plan"]), 3)
                 self.travail("ecrire", h["id"])
-                if not shutil.which("ffmpeg"):
+                if not shutil.which("ffmpeg") and os.name != "nt":
                     self.skipTest("ffmpeg absent")
                 h = self.travail("pack", h["id"])
                 pack = self.appel("GET", f"/api/files/hist_histoires/{h['id']}/{h['pack']}", brut=True)[1]

@@ -1,0 +1,50 @@
+name: Installateur Windows
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  installateur:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: appli/package-lock.json }
+      - run: npm ci && npm run build
+        shell: bash
+        working-directory: appli
+      - name: Fabriquer
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.0.0" }
+          ./installateur/windows/construire.ps1 -Version $v
+      - uses: actions/upload-artifact@v4
+        with: { name: Atelier-histoires-installation, path: installateur/windows/sortie/*.exe, compression-level: 0, retention-days: 14 }
+      - name: Installer comme chez quelqu'un
+        shell: pwsh
+        run: |
+          $p = Start-Process installateur/windows/sortie/Atelier-histoires-installation.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=installation.log', "/DONNEES=$env:RUNNER_TEMP\mes histoires"
+          if ($p.ExitCode) { Get-Content installation.log; exit $p.ExitCode }
+          $app = "$env:LOCALAPPDATA\Programs\AtelierHistoires"
+          "ATELIER_INSTALLE=$app" >> $env:GITHUB_ENV
+          $r = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Atelier d'histoires.lnk")
+          "$($r.TargetPath) $($r.Arguments)"
+          if ($r.Arguments -notlike "*mes histoires*") { throw "raccourci inattendu" }
+      - name: Essai complet sur l'Atelier installé (faux moteurs)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & "$env:ATELIER_INSTALLE\python\python.exe" -m unittest discover tests -v
+      - name: Vrais moteurs, vraie voix, et rien qui reste en marche après la fermeture
+        shell: pwsh
+        run: '& "$env:ATELIER_INSTALLE\python\python.exe" tests/essai_windows.py "$env:ATELIER_INSTALLE"'
+      - name: Désinstaller
+        shell: pwsh
+        run: |
+          Start-Process "$env:ATELIER_INSTALLE\unins000.exe" -Wait -ArgumentList '/VERYSILENT'
+          Start-Sleep 3
+          if (Test-Path "$env:ATELIER_INSTALLE\atelier.py") { throw "l'Atelier est toujours là" }

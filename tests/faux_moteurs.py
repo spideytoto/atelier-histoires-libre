@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import struct
@@ -70,8 +71,47 @@ class Faux(BaseHTTPRequestHandler):
         self.rendre({"choices": [{"message": {"content": texte}}]})
 
 
-def demarrer(port: int = 0) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), Faux)
+class FauxHub(BaseHTTPRequestHandler):
+    """Faux Hugging Face : chaque fichier contient son propre nom, répété. Le premier envoi est coupé au milieu."""
+    protocol_version = "HTTP/1.1"
+    coupes: set = set()
+    pieges: set = set()  # fichiers dont le contenu ne correspond pas à l'empreinte annoncée
+    portions: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_HEAD(self):  # noqa: N802
+        self.do_GET()
+
+    def do_GET(self):  # noqa: N802
+        nom = self.path.rsplit("/", 1)[1]
+        data = (nom.encode() * 200_000)[:3_000_000]
+        if self.path.startswith("/cdn/"):
+            debut = int((self.headers.get("Range") or "bytes=0-")[6:-1])
+            self.portions.append((nom, debut))
+            if nom in self.pieges:
+                data = b"x" * len(data)
+            self.send_response(206 if debut else 200)
+            self.send_header("Content-Length", str(len(data) - debut))
+            self.end_headers()
+            if nom not in self.coupes:
+                self.coupes.add(nom)
+                self.wfile.write(data[:2_000_000])
+                self.close_connection = True
+                return
+            self.wfile.write(data[debut:])
+            return
+        self.send_response(302)
+        self.send_header("Location", f"http://{self.headers['Host']}/cdn/{nom}")
+        self.send_header("X-Linked-ETag", f'"{hashlib.sha256(data).hexdigest()}"')
+        self.send_header("X-Linked-Size", str(len(data)))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def demarrer(port: int = 0, classe=Faux) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), classe)
 
 
 if __name__ == "__main__":

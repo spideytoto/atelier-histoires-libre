@@ -102,7 +102,11 @@ def appel(chemin: str, data: bytes | None = None, ctype: str = "application/json
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:300]
+        detail = e.read().decode("utf-8", "replace")[:600]
+        try:  # message de l'Atelier (moteurs.py), déjà clair
+            raise (Injoignable if e.code == 503 else RuntimeError)(json.loads(detail)["error"] + "")
+        except (ValueError, KeyError, TypeError):
+            pass
         if e.code in (502, 503, 504):
             raise Injoignable(detail) from None
         raise RuntimeError(f"Le moteur d'images a refusé la demande ({e.code}) : {detail}") from None
@@ -137,7 +141,7 @@ def dessiner_sdcpp(job: dict) -> bytes:
         "sample_params": {"sample_method": "euler", "sample_steps": ETAPES, "guidance": {"txt_cfg": 1.0}},
         "output_format": "png", "embed_image_metadata": False,
     }
-    ident = appel_json("/sdcpp/v1/img_gen", demande)["id"]
+    ident = appel_json("/sdcpp/v1/img_gen", demande, timeout=900)["id"]  # le modèle peut avoir à se charger
 
     def etat():
         r = appel_json(f"/sdcpp/v1/jobs/{ident}")
@@ -244,7 +248,7 @@ def tour() -> float:
         return 0
     except Injoignable as e:
         print("images : moteur injoignable :", e, flush=True)
-        ETAT["message"] = "Le moteur d'images ne répond pas encore : la demande attend."
+        ETAT["message"] = str(e) if "attend son tour" in str(e) else "Le moteur d'images ne répond pas encore : la demande attend."
         job["status"] = "waiting"
     except Exception as e:  # noqa: BLE001 - affiché dans l'appli
         print("images :", repr(e), flush=True)

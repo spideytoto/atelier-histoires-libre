@@ -12,6 +12,15 @@ const SECTIONS: { titre: string; texte: string[] }[] = [
     ],
   },
   {
+    titre: "Pour commencer : les moteurs",
+    texte: [
+      "Un administrateur ouvre « Moteurs » (icône puce, en haut), choisit un modèle pour le texte et un pour les images, et les télécharge une seule fois. Compte 5 à 20 Go par modèle : le premier soir, laisse l'ordinateur allumé. Un téléchargement interrompu reprend où il en était.",
+      "« Conseillé ici » tient compte de la mémoire et de la carte graphique. C'est un point de départ : fais un essai, et prends le modèle en dessous si c'est trop lent.",
+      "Le texte et les images passent chacun leur tour, pour ne pas saturer la carte graphique. Un dessin demandé pendant l'écriture attend donc un peu. Après 10 minutes sans travail, le moteur s'arrête et rend la mémoire à l'ordinateur.",
+      "Sans carte graphique adaptée, le texte marche quand même et tu importes tes propres images.",
+    ],
+  },
+  {
     titre: "1. Choisir ou créer un univers",
     texte: [
       "Un univers regroupe un héros, un public (âge), un style d'image et ses personnages, lieux et objets.",
@@ -26,7 +35,7 @@ const SECTIONS: { titre: string; texte: string[] }[] = [
       "Ouvre un univers, puis l'onglet Personnages, Lieux ou Objets. Les objets serviront à l'inventaire des histoires interactives. Pour chaque objet, « Dans les histoires » dit s'il est un « Objet trouvé » (visible, se trouve et s'utilise) ou une « Jauge / symbole » (barre d'inventaire qui monte à chaque bonne idée, jamais dessinée ni traitée comme une créature) ; c'est proposé d'après le rôle, à confirmer. Touche une carte pour la voir en grand ou la modifier.",
       "Une fiche précise (cheveux, yeux, peau, tenue, détail distinctif) donne le même visage d'une image à l'autre. « Belle » ou « mystérieuse » ne suffisent pas.",
       "« Description pour l'image (anglais) » est ce qu'on envoie au modèle d'image. Si elle est vide, elle est traduite automatiquement depuis la fiche française.",
-      "« Générer le portrait » (ou « la vue du lieu ») met la demande dans la file d'images. Les dessins se font un par un ; si le moteur d'images est arrêté, la demande attend. Sans moteur d'images, utilise « Charger une image ».",
+      "« Générer le portrait » (ou « la vue du lieu ») met la demande dans la file d'images. Les dessins se font un par un ; si le texte est en train de s'écrire, la demande attend. Sans modèle d'images, utilise « Charger une image ».",
       "Tu peux fermer l'appli pendant le dessin : l'image est récupérée à la prochaine ouverture de la fiche (un ⏳ marque les cartes en attente).",
       "Une fiche se modifie directement là où on la lit : change un champ, puis « Enregistrer » (en bas). Quitter avec des changements non enregistrés demande confirmation ; « Générer » enregistre d'abord la fiche.",
       "Bouton « Dupliquer » (deux feuilles) d'une fiche : crée une copie, image comprise, et l'ouvre. Change seulement ce qui diffère (tenue, saison, couleur…) ; la description anglaise sera refaite d'après la nouvelle fiche, et l'image copiée sert de modèle.",

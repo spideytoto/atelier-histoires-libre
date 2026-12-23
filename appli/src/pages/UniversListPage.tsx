@@ -1,7 +1,8 @@
 import React, { FormEvent, useEffect, useState } from "react";
 import { ChevronRight, Download, Plus } from "lucide-react";
 import { Button, Card, Input, Label } from "../components/ui";
-import { UNIVERS_EXEMPLES, Univers, ajouterAMesUnivers, fileUrl, importerExemple, listMesUnivers, listUnivers, messageErreur, saveUnivers } from "../lib/pb";
+import { UNIVERS_EXEMPLES, Univers, ajouterAMesUnivers, fileUrl, importerExemple, listMesUnivers, listUnivers, messageErreur, saveUnivers, estAdmin } from "../lib/pb";
+import { lireMoteurs } from "../lib/moteurs";
 import { go } from "../lib/route";
 
 function NouvelUnivers({ onDone }: { onDone: (u: Univers) => void }) {
@@ -122,6 +123,28 @@ function Ajouter({ autres, tous, onChange }: { autres: Univers[]; tous: Univers[
   );
 }
 
+/** Rappel pour l'administrateur tant qu'un moteur n'a pas de modèle. */
+function RappelMoteurs() {
+  const [texte, setTexte] = useState("");
+  useEffect(() => {
+    if (!estAdmin()) return;
+    lireMoteurs().then((e) => {
+      const manque = (["texte", "images"] as const).filter((t) => !e.choix[t] && !e.externes[t]);
+      if (e.travail?.etat === "cours") setTexte(`Téléchargement de ${e.travail.nom} en cours.`);
+      else if (manque.length === 2) setTexte("Il reste à installer les modèles qui écrivent et dessinent.");
+      else if (manque[0] === "texte") setTexte("Il reste à installer le modèle qui écrit les histoires.");
+      else if (manque[0] === "images" && e.machine.conseil.images) setTexte("Il reste à installer le modèle qui dessine.");
+    }).catch(() => undefined);
+  }, []);
+  if (!texte) return null;
+  return (
+    <Card className="flex items-center gap-3 border-primary p-3">
+      <p className="flex-1 text-sm">{texte}</p>
+      <Button onClick={() => go("/moteurs")}>Ouvrir Moteurs</Button>
+    </Card>
+  );
+}
+
 export default function UniversListPage() {
   const [data, setData] = useState<{ mes: Univers[]; autres: Univers[] } | null>(null);
   const [err, setErr] = useState("");
@@ -132,6 +155,7 @@ export default function UniversListPage() {
 
   return (
     <div className="space-y-3">
+      <RappelMoteurs />
       <p className="text-sm text-muted-foreground">Mes univers. Ils sont partagés entre tous les comptes : une modification se voit chez tout le monde.</p>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       {data === null && !err && <p className="text-sm text-muted-foreground">Chargement…</p>}

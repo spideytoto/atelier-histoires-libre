@@ -8,7 +8,10 @@ async function llm(messages: { role: string; content: string }[], maxTokens = 30
     body: JSON.stringify({ messages, max_tokens: maxTokens, temperature: 0.4 }),
   });
   if (res.status === 401 || res.status === 403) throw new Error("Accès au modèle refusé : reconnecte-toi.");
-  if (!res.ok) throw new Error(`Le modèle de texte ne répond pas (${res.status})`);
+  if (!res.ok) {
+    const { error } = await res.json().catch(() => ({}));
+    throw new Error(typeof error === "string" ? error : `Le modèle de texte ne répond pas (${res.status})`);
+  }
   const data = await res.json();
   return String(data?.choices?.[0]?.message?.content ?? "").trim();
 }

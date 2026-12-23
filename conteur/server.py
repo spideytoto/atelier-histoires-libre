@@ -156,9 +156,14 @@ def _llm_json(system: str, user: str, schema: dict, max_tokens: int) -> dict:
         with urllib.request.urlopen(req, timeout=LLM_TIMEOUT) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Modèle de texte : erreur {e.code} {e.read().decode('utf-8', 'replace')[:300]}") from None
+        detail = e.read().decode("utf-8", "replace")
+        try:  # message de l'Atelier (moteurs.py), déjà clair
+            detail = json.loads(detail)["error"] + ""
+        except (ValueError, KeyError, TypeError):
+            detail = f"Modèle de texte : erreur {e.code} {detail[:300]}"
+        raise RuntimeError(detail) from None
     except OSError as e:
-        raise RuntimeError(f"Modèle de texte injoignable ({e}). Est-il démarré, et « texte_url » est-il juste dans reglages.json ?") from None
+        raise RuntimeError(f"Modèle de texte injoignable ({e}). Si « texte_url » est rempli dans reglages.json, vérifie que ce programme est démarré.") from None
     content = str(data["choices"][0]["message"].get("content") or "")
     match = re.search(r"\{.*\}", content, re.S)
     if not match:
