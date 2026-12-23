@@ -27,7 +27,7 @@ jobs:
       - name: Installer comme chez quelqu'un
         shell: pwsh
         run: |
-          $p = Start-Process installateur/windows/sortie/Atelier-histoires-installation.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=installation.log', "/DONNEES=$env:RUNNER_TEMP\mes histoires"
+          $p = Start-Process installateur/windows/sortie/Atelier-histoires-installation.exe -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=installation.log', "/DONNEES=`"$env:RUNNER_TEMP\mes histoires`""
           if ($p.ExitCode) { Get-Content installation.log; exit $p.ExitCode }
           $app = "$env:LOCALAPPDATA\Programs\AtelierHistoires"
           "ATELIER_INSTALLE=$app" >> $env:GITHUB_ENV
