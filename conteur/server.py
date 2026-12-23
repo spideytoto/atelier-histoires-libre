@@ -254,7 +254,7 @@ def consigne_dialogue(noms: list[str], longueur: str) -> str:
         f"« {CONTEUR} » pour le récit, ou le nom du personnage qui parle ({', '.join(noms)}). Chaque personnage a sa propre voix : "
         "sa réplique contient seulement les mots qu'il prononce, sans guillemets, sans son nom et sans « dit-il ». Le conteur raconte "
         "tout le reste, et rapporte les paroles de ceux qui ne sont pas dans cette liste. Fais vraiment parler les personnages présents "
-        "dans la scène, avec leur caractère. Un personnage absent ne parle pas. "
+        "dans la scène, avec leur caractère : au moins deux répliques, et un personnage seul peut penser tout haut. Un personnage absent ne parle pas. "
     )
 
 
@@ -541,7 +541,7 @@ def refaire_simple(pb: PB, h: dict, u: dict, fiches: list[dict], args: dict) -> 
     lignes, refuse = [], []
     for i, p in enumerate(plan):
         if i in a_refaire:
-            lignes.append(f"{i + 1}. [À ÉCRIRE]")
+            lignes.append(f"{i + 1}. [À ÉCRIRE]" + (" (la FIN : tout s'arrange, l'histoire se termine)" if i == len(plan) - 1 else ""))
             if p.get("resume"):
                 refuse.append(f"- {p['titre']} : {p['resume']}")
         else:
