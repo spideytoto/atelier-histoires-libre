@@ -1,3 +1,4 @@
+import { INSTALLATION } from "../installation";
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input, Label } from "../components/ui";
 import { PinInput } from "../components/PinInput";
@@ -64,7 +65,7 @@ export default function AuthPage({ onAuth }: { onAuth: () => void }) {
           </form>
         </Card>
       )}
-      {premier === false && <p className="text-center text-xs text-muted-foreground">Pas de compte ? L'administrateur de l'Atelier peut t'en créer un.</p>}
+      {premier === false && <p className="text-center text-xs text-muted-foreground">{INSTALLATION.aideConnexion}</p>}
     </main>
   );
 }

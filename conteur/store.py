@@ -28,6 +28,8 @@ from pathlib import Path
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
 BRANCH = os.environ.get("STORE_BRANCH", "main")
 AUTEUR = os.environ.get("STORE_AUTEUR", "")
+COMPTE = os.environ.get("STORE_COMPTE", "")  # propriétaire des dépôts écrits sans « compte/ »
+ACCUEILS = json.loads(os.environ.get("STORE_ACCUEILS") or "{}")  # {"compte/depot": "phrase d'accueil du README"}
 VOIX = os.environ.get("STORE_VOIX", "Piper")
 API = os.environ.get("GITHUB_API", "https://api.github.com")
 UPLOADS = os.environ.get("GITHUB_UPLOADS", "https://uploads.github.com")
@@ -48,6 +50,8 @@ def lire_depots(texte: str) -> list[dict]:
         repo, _, reste = bout.partition("=")
         nom, _, admins = reste.partition("|")
         repo = repo.strip()
+        if repo and "/" not in repo and COMPTE:
+            repo = f"{COMPTE}/{repo}"
         if repo.count("/") != 1:
             print(f"store ignoré (attendu : compte/depot) : {repo}")
             continue
@@ -167,7 +171,7 @@ def readme(data: list[dict]) -> bytes:
     url = f"{RAW_()}/store.json"
     lignes = [
         f"# {_d()['nom']}", "",
-        "Store [Telmi](https://telmi.fr) : histoires créées avec l'Atelier d'histoires.", "",
+        ACCUEILS.get(REPO_(), "Store [Telmi](https://telmi.fr) : histoires créées avec l'Atelier d'histoires."), "",
         "Pour l'ajouter dans Telmi Sync : menu **Stores**, puis **+ Ajouter un store**, puis coller :", "",
         "```", url, "```", "", "## Histoires", "",
     ]

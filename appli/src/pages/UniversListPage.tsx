@@ -1,3 +1,4 @@
+import { INSTALLATION } from "../installation";
 import React, { FormEvent, useEffect, useState } from "react";
 import { ChevronRight, Download, Plus } from "lucide-react";
 import { Button, Card, Input, Label } from "../components/ui";
@@ -93,7 +94,7 @@ function Ajouter({ autres, tous, onChange }: { autres: Univers[]; tous: Univers[
   return (
     <div className="space-y-4 rounded-xl border border-dashed p-3">
       <section className="space-y-2">
-        <h3 className="text-sm font-bold">Univers créés par les autres comptes</h3>
+        <h3 className="text-sm font-bold">{INSTALLATION.autresComptes}</h3>
         {autres.length === 0 && <p className="text-sm text-muted-foreground">Aucun autre univers pour l'instant.</p>}
         {autres.map((u) => (
           <CarteUnivers key={u.id} u={u} action={
@@ -103,7 +104,7 @@ function Ajouter({ autres, tous, onChange }: { autres: Univers[]; tous: Univers[
       </section>
       {aImporter.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-bold">Univers d'exemple</h3>
+          <h3 className="text-sm font-bold">{INSTALLATION.exemples}</h3>
           {aImporter.map((t) => (
             <label key={t.slug} className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={coches.includes(t.slug)}
@@ -127,7 +128,7 @@ function Ajouter({ autres, tous, onChange }: { autres: Univers[]; tous: Univers[
 function RappelMoteurs() {
   const [texte, setTexte] = useState("");
   useEffect(() => {
-    if (!estAdmin()) return;
+    if (!INSTALLATION.autonome || !estAdmin()) return;
     lireMoteurs().then((e) => {
       const manque = (["texte", "images"] as const).filter((t) => !e.choix[t] && !e.externes[t]);
       if (e.travail?.etat === "cours") setTexte(`Téléchargement de ${e.travail.nom} en cours.`);
@@ -156,11 +157,11 @@ export default function UniversListPage() {
   return (
     <div className="space-y-3">
       <RappelMoteurs />
-      <p className="text-sm text-muted-foreground">Mes univers. Ils sont partagés entre tous les comptes : une modification se voit chez tout le monde.</p>
+      <p className="text-sm text-muted-foreground">Mes univers. {INSTALLATION.partage}</p>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       {data === null && !err && <p className="text-sm text-muted-foreground">Chargement…</p>}
       {data?.mes.map((u) => <CarteUnivers key={u.id} u={u} />)}
-      {data?.mes.length === 0 && <p className="text-sm text-muted-foreground">Ta liste est vide. Ajoute l'univers d'exemple pour découvrir l'Atelier, ou crée le tien.</p>}
+      {data?.mes.length === 0 && <p className="text-sm text-muted-foreground">{INSTALLATION.listeVide}</p>}
       <Button variant="outline" className="w-full" onClick={() => setAjout((v) => !v)} disabled={data === null}>
         <Plus className="h-4 w-4" />Ajouter un univers
       </Button>

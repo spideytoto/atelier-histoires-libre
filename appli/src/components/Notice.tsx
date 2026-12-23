@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { HelpCircle, X } from "lucide-react";
+import { INSTALLATION } from "../installation";
 import { cn } from "../lib/utils";
 
 const SECTIONS: { titre: string; texte: string[] }[] = [
@@ -138,7 +139,7 @@ export default function Notice({ className }: { className?: string }) {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            {SECTIONS.map((s) => (
+            {SECTIONS.map(INSTALLATION.notice).filter((s) => s !== null).map((s) => (
               <section key={s.titre} className="mb-4">
                 <h3 className="mb-1 font-bold text-primary">{s.titre}</h3>
                 {s.texte.map((t) => (

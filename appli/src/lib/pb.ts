@@ -1,20 +1,20 @@
 import PocketBase, { RecordModel } from "pocketbase";
+import { INSTALLATION } from "../installation";
 import EXEMPLES from "../data/exemples.json";
 
-// PocketBase est servi à la même adresse que l'appli (relayé par atelier.py).
-export const pb = new PocketBase(window.location.origin);
+export const pb = new PocketBase(INSTALLATION.pb);
 pb.autoCancellation(false);
 // PocketBase refuse toute requête portant un jeton périmé : on l'oublie dès le chargement.
 if (pb.authStore.token && !pb.authStore.isValid) pb.authStore.clear();
 
 // ── Comptes (routes de base/pb_hooks/atelier.pb.js) ───────────────────────────
 export async function loginWithPin(pin: string) {
-  const r = await pb.send("/api/pin-login", { method: "POST", headers: { Authorization: "" }, body: { pin } });
+  const r = await pb.send("/api/pin-login", { method: "POST", headers: { Authorization: "" }, body: { ...INSTALLATION.connexion, pin: pin.trim().toUpperCase() } });
   pb.authStore.save(r.token, r.record);
 }
 
 /** Vrai tant qu'aucun compte n'existe : l'écran d'accueil propose alors de créer le premier. */
-export const premierDemarrage = async (): Promise<boolean> => (await pb.send("/api/atelier/etat", {})).premier;
+export const premierDemarrage = async (): Promise<boolean> => INSTALLATION.autonome && (await pb.send("/api/atelier/etat", {})).premier;
 
 /** Crée un compte. Le tout premier est administrateur et se connecte aussitôt ; ensuite, seul un administrateur en crée. */
 export async function creerCompte(nom: string, pin: string, admin = false) {
@@ -182,7 +182,7 @@ export async function saveUnivers(data: Partial<Univers>, id?: string): Promise<
     body.proprietaire = uid();
     if (!body.slug) body.slug = slugify(String(body.nom ?? ""));
   }
-  const r = await avecRetry(() => (id ? pb.collection("hist_univers").update(id, body) : pb.collection("hist_univers").create({ source: "app", ...body })));
+  const r = await avecRetry(() => (id ? pb.collection("hist_univers").update(id, body) : pb.collection("hist_univers").create({ source: "app", ...body, ...INSTALLATION.universDuCompte(pb.authStore.record) })));
   if (!id) await ajouterAMesUnivers(r.id);
   return r as unknown as Univers;
 }
@@ -260,7 +260,7 @@ export async function importerExemple(t: Exemple, existants: Univers[]): Promise
   }
   const u = await saveUnivers({
     slug: t.slug, nom: t.nom, heros: t.heros, public: t.public, style_image: t.style_image,
-    description: t.description, style_en: t.style_en, source: "exemple",
+    description: t.description, style_en: t.style_en, source: INSTALLATION.sourceExemples,
   });
   const deja = new Set((await listFiches(u.id)).map((f) => `${f.type}/${f.slug}`));
   let ajoutees = 0;

@@ -19,6 +19,8 @@ conteur et file des dessins ── moteurs.py (8104) ── llama-server ou sd-s
 - Chaque étape du plan a une `cle`, et sa scène porte la même : c'est ainsi que les textes suivent quand le plan change (`aligner` dans `conteur/server.py`). Un plan plus ancien prend `n1`, `n2`…
 - `hist_scenes.repliques` : `[{cle, qui, texte}]`, `qui` = fiche du personnage, vide = conteur. `texte` garde toujours la scène entière. `enregistrements` : `{clé de réplique ou "scene": {fichier, texte lu}}`, les sons sont dans `sons`.
 
+- `appli/src/installation.tsx` regroupe ce qu'une installation particulière peut changer (base, connexion, textes). Le remplacer suffit pour brancher l'interface sur un serveur déjà en place.
+
 **Règle du projet :** rien n'est ajouté en cachette aux consignes d'image. Tout ce qui part au modèle est visible et modifiable dans l'appli.
 
 ## Travailler sur l'interface

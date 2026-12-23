@@ -319,7 +319,12 @@ def aligner(pb: PB, hid: str, plan: list[dict]) -> dict[int, dict]:
     """Remet chaque scène au numéro de son étape et efface celles dont l'étape n'existe plus. Renvoie {numéro: scène}."""
     place = {p["cle"]: i for i, p in enumerate(plan, 1) if p.get("kind") != "aiguillage"}
     sortie: dict[int, dict] = {}
-    for sc in pb.list(S, f'histoire = "{hid}"', "ordre"):
+    scenes = pb.list(S, f'histoire = "{hid}"', "ordre")
+    if any("cle" not in sc for sc in scenes):  # sans ce champ, on ne sait plus à quelle étape va une scène : ne rien toucher
+        raise RuntimeError("La base de données est plus ancienne que l'appli (champ hist_scenes.cle absent) : redémarre l'Atelier.")
+    if not plan:
+        return {int(sc["ordre"]): sc for sc in scenes}
+    for sc in scenes:
         cle = sc.get("cle") or f"n{int(sc['ordre'])}"
         i = place.get(cle)
         if not i or i in sortie:

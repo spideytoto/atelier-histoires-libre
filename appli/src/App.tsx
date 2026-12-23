@@ -10,6 +10,7 @@ import HistoirePage from "./pages/HistoirePage";
 import StorePage from "./pages/StorePage";
 import ComptesPage from "./pages/ComptesPage";
 import MoteursPage from "./pages/MoteursPage";
+import { INSTALLATION } from "./installation";
 import { lireDepots } from "./lib/store";
 import { currentUser, estAdmin, estType, logout, pb } from "./lib/pb";
 import { go, useRoute } from "./lib/route";
@@ -25,10 +26,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   if (section === "store") {
     page = <StorePage />;
     back = "/";
-  } else if (section === "comptes" && estAdmin()) {
+  } else if (section === "comptes" && INSTALLATION.autonome && estAdmin()) {
     page = <ComptesPage />;
     back = "/";
-  } else if (section === "moteurs" && estAdmin()) {
+  } else if (section === "moteurs" && INSTALLATION.autonome && estAdmin()) {
     page = <MoteursPage />;
     back = "/";
   } else if (section === "u" && uid) {
@@ -66,12 +67,13 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         )}
         <Notice />
         <ThemeToggle />
-        {estAdmin() && (
+        {INSTALLATION.boutons}
+        {INSTALLATION.autonome && estAdmin() && (
           <button onClick={() => go("/moteurs")} aria-label="Moteurs" title="Moteurs (modèles de texte et d'images)" className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent">
             <Cpu className="h-4 w-4" />
           </button>
         )}
-        {estAdmin() && (
+        {INSTALLATION.autonome && estAdmin() && (
           <button onClick={() => go("/comptes")} aria-label="Comptes" title="Comptes" className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent">
             <Users className="h-4 w-4" />
           </button>

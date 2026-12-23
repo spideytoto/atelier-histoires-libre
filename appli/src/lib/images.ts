@@ -1,3 +1,4 @@
+import { INSTALLATION } from "../installation";
 import { Fiche, TYPES, Univers, pb, saveFiche } from "./pb";
 
 // ── Modèle de texte (relayé sur /llm/) ─────────
@@ -140,7 +141,7 @@ async function imagesFetch(path: string, init: RequestInit = {}) {
 export async function lireFichier(url: string): Promise<Blob> {
   let res: Response;
   try {
-    res = await fetch(url, { cache: "no-store" });
+    res = await fetch(INSTALLATION.urlLecture(url), { cache: "no-store" });
   } catch {
     throw new Error("Image de la fiche illisible (réseau) : recharge la page et réessaie.");
   }
