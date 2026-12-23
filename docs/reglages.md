@@ -1,14 +1,17 @@
 # Réglages
 
-Ils sont dans `donnees/reglages.json`, créé au premier lancement. Arrête l'Atelier, modifie le fichier, relance.
+La plupart des gens n'ont rien à changer. Les réglages sont dans `reglages.json`, dans le dossier des données (`donnees/`, ou `%LOCALAPPDATA%\AtelierHistoires` sous Windows), créé au premier lancement. Arrête l'Atelier, modifie le fichier, relance.
 
 | Réglage | Par défaut | Rôle |
 |---|---|---|
 | `adresse` | `127.0.0.1` | `127.0.0.1` : cet ordinateur seulement. `0.0.0.0` : toute la maison |
-| `port` | `8100` | adresse de l'appli ; les trois ports suivants servent en interne |
-| `texte_url` | `http://127.0.0.1:8080` | moteur de texte (llama.cpp) |
+| `port` | `8100` | adresse de l'appli ; les quatre ports suivants servent en interne |
+| `modeles_dossier` | vide | dossier des modèles, par exemple sur un autre disque ; vide = `modeles`, à côté de ce fichier. Sous Windows, double les barres : `"D:\\Modeles"` |
+| `texte_url` | vide | adresse d'un moteur de texte que tu gères toi-même ; vide = l'Atelier s'en occupe |
 | `images_moteur` | `sdcpp` | `sdcpp` ou `comfyui` |
-| `images_url` | vide | moteur d'images ; vide = pas de dessin |
+| `images_url` | vide | adresse d'un moteur d'images que tu gères toi-même ; vide = l'Atelier s'en occupe |
+| `texte_options`, `images_options` | vides | options ajoutées au lancement de llama-server ou de sd-server, par exemple `--fit-target 2048` |
+| `texte_programme`, `images_programme` | vides | chemin de ton propre llama-server ou sd-server |
 | `voix` | `fr_FR-siwis-medium` | voix Piper par défaut |
 | `piper_url` | vide | vide = Piper sur cet ordinateur ; sinon un serveur compatible `/v1/audio/speech` |
 | `stores`, `github_jeton` | vides | publication, voir [store.md](store.md) |
@@ -26,6 +29,8 @@ Chaque réglage peut aussi venir d'une variable d'environnement : `ATELIER_PORT`
 ## Code PIN oublié
 
 Un administrateur supprime le compte (icône Comptes) et en recrée un : les univers et les histoires restent. Si c'est le seul administrateur, arrête l'Atelier et lance ceci, puis ouvre l'adresse affichée par PocketBase pour supprimer les comptes de la collection `users` :
+
+Sous Windows, le programme est `moteurs\pocketbase-…\pocketbase.exe` dans le dossier des données, et `base` est dans `%LOCALAPPDATA%\Programs\AtelierHistoires`.
 
 ```bash
 donnees/moteurs/pocketbase-*/pocketbase superuser upsert moi@exemple.fr UN-MOT-DE-PASSE --dir donnees/base

@@ -4,7 +4,7 @@ Crée chez toi des **histoires illustrées et racontées à voix haute** pour la
 
 Tout est fait par des modèles d'IA **installés sur ton ordinateur** : le texte, les images et la voix. Pas d'abonnement, pas de compte en ligne, et tes histoires restent chez toi.
 
-> **Projet en construction.** L'Atelier fonctionne de bout en bout dans nos essais automatiques, avec de faux moteurs. L'installation en un clic et le choix assisté des modèles ne sont pas encore faits : il faut pour l'instant être à l'aise avec un terminal.
+> **Projet jeune.** Tout est essayé automatiquement à chaque changement, mais l'installation toute faite n'a pas encore été essayée sur beaucoup d'ordinateurs. Un souci ? [Raconte-le ici](https://github.com/spideytoto/atelier-histoires-libre/issues).
 
 ## Ce qu'on peut faire
 
@@ -15,37 +15,53 @@ Tout est fait par des modèles d'IA **installés sur ton ordinateur** : le texte
 
 ## Quel ordinateur ?
 
-Une carte graphique change tout pour les images. **Lis [docs/modeles.md](docs/modeles.md) avant de télécharger quoi que ce soit** : il aide à choisir les modèles selon ta machine.
+Windows 10 ou 11, ou Linux, avec un processeur de PC courant (64 bits).
 
-Aucun tableau ne remplace un essai. Deux ordinateurs proches peuvent donner des vitesses très différentes : teste deux ou trois modèles sur la même petite histoire, et garde celui qui te convient.
+| | Pour commencer | Confortable |
+|---|---|---|
+| Mémoire | 16 Go | 32 Go |
+| Carte graphique | 6 à 8 Go (NVIDIA, AMD ou Intel) | 16 Go |
+| Place libre | 20 Go | 40 Go |
+
+Sans carte graphique, l'Atelier écrit quand même, et tu importes tes propres dessins.
+
+**Essaie plusieurs modèles.** L'Atelier regarde ta machine et te conseille le meilleur qu'elle devrait supporter, mais deux ordinateurs proches peuvent donner des vitesses très différentes. [Comment choisir](docs/modeles.md).
 
 ## Installer
 
-Il faut [Python](https://www.python.org/downloads/) 3.10 ou plus, [Node.js](https://nodejs.org) 20 ou plus et [ffmpeg](https://ffmpeg.org/download.html).
+### Windows
+
+1. Télécharge **[Atelier-histoires-installation.exe](https://github.com/spideytoto/atelier-histoires-libre/releases/latest/download/Atelier-histoires-installation.exe)** et double-clique dessus.
+2. Windows affiche « Windows a protégé votre ordinateur » : c'est normal pour un petit projet gratuit, dont le programme n'est pas signé. Clique sur **Informations complémentaires**, puis **Exécuter quand même**.
+3. Choisis où ranger les modèles (un disque avec de la place), puis ouvre l'Atelier.
+
+Au premier démarrage, il télécharge ses outils (environ 150 Mo), puis ton navigateur s'ouvre. Une fenêtre noire reste ouverte : c'est l'Atelier. **La fermer l'arrête.**
+
+### Linux et serveurs maison
+
+Avec Docker : [docs/docker.md](docs/docker.md).
+
+Sans Docker, il faut Python 3.10 ou plus, Node.js 20 ou plus et ffmpeg :
 
 ```bash
 git clone https://github.com/spideytoto/atelier-histoires-libre
 cd atelier-histoires-libre
-python -m pip install -r requirements.txt
-cd appli && npm ci && npm run build && cd ..
-python atelier.py
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+(cd appli && npm ci && npm run build)
+.venv/bin/python atelier.py
 ```
 
-Le navigateur s'ouvre sur `http://localhost:8100`. Crée ton compte (un nom et un code PIN), ajoute l'univers d'exemple, et regarde la notice (bouton **?**).
+### Ensuite, sur tous les systèmes
 
-Il reste à brancher les deux moteurs :
+1. Crée ton compte : un nom et un code PIN (2 lettres, 4 chiffres).
+2. Ouvre **Moteurs**, télécharge un modèle pour le texte et un pour les images, et fais un essai. Compte 5 à 20 Go par modèle.
+3. Ajoute l'univers d'exemple, et regarde la notice (bouton **?**).
 
-| Pour | Programme | Comment faire |
-|---|---|---|
-| le texte | llama.cpp | [docs/modeles.md](docs/modeles.md#le-texte) |
-| les images | stable-diffusion.cpp, ou ComfyUI si tu l'as déjà | [docs/modeles.md](docs/modeles.md#les-images) |
-| la voix | Piper | rien à faire, la voix se télécharge au premier pack |
-
-Sans moteur d'images, l'Atelier marche quand même : tu importes tes propres dessins.
+La voix se télécharge toute seule au premier pack.
 
 ## Tes données
 
-Tout est dans le dossier `donnees/` : la base, les images, les voix, les réglages. **Pour sauvegarder, arrête l'Atelier et copie ce dossier.**
+Tout est dans un seul dossier : `donnees/`, ou celui choisi à l'installation sous Windows (au départ `%LOCALAPPDATA%\AtelierHistoires`). **Pour sauvegarder, arrête l'Atelier et copie ce dossier** ; `modeles` et `moteurs` peuvent être laissés de côté, ils se retéléchargent.
 
 L'Atelier ne répond qu'à ton ordinateur. Pour l'ouvrir au téléphone de la maison : [docs/reglages.md](docs/reglages.md).
 
@@ -56,6 +72,7 @@ Les modèles se trompent, et rien ne filtre ce qu'ils écrivent ou dessinent. **
 ## Documentation
 
 - [Choisir ses modèles](docs/modeles.md)
+- [Installer avec Docker](docs/docker.md)
 - [Réglages](docs/reglages.md)
 - [Publier ses histoires dans un store Telmi](docs/store.md)
 - [Comprendre et modifier le code](docs/developper.md)

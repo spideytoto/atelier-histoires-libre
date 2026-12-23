@@ -48,3 +48,15 @@ jobs:
           Start-Process "$env:ATELIER_INSTALLE\unins000.exe" -Wait -ArgumentList '/VERYSILENT'
           Start-Sleep 3
           if (Test-Path "$env:ATELIER_INSTALLE\atelier.py") { throw "l'Atelier est toujours là" }
+  publier:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: installateur
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Atelier-histoires-installation }
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes Atelier-histoires-installation.exe
+        env:
+          GH_TOKEN: ${{ github.token }}

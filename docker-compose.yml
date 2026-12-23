@@ -1,0 +1,23 @@
+# Linux et serveurs maison. Mode d'emploi : docs/docker.md
+services:
+  atelier:
+    image: ghcr.io/spideytoto/atelier-histoires-libre:latest
+    build: .
+    container_name: atelier-histoires
+    restart: unless-stopped
+    ports:
+      - "8100:8100"
+    volumes:
+      - ./donnees:/donnees  # histoires et modèles : 20 à 40 Go libres
+    # Carte AMD ou Intel :
+    devices:
+      - /dev/dri:/dev/dri
+    # Carte NVIDIA : efface les deux lignes « devices » ci-dessus et décommente celles-ci
+    # (nvidia-container-toolkit doit être installé sur la machine)
+    # environment:
+    #   NVIDIA_DRIVER_CAPABILITIES: all
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - { driver: nvidia, count: 1, capabilities: [gpu] }
