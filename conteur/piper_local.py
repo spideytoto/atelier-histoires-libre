@@ -1,4 +1,6 @@
-"""Voix Piper sur cet ordinateur : la voix choisie est téléchargée une fois, puis gardée en mémoire."""
+"""Voix Piper sur cet ordinateur : la voix choisie est téléchargée une fois, puis gardée en mémoire.
+
+Une voix à plusieurs locuteurs se choisit avec « # » : fr_FR-upmc-medium#pierre, ou fr_FR-mls-medium#12."""
 from __future__ import annotations
 
 import os
@@ -8,6 +10,7 @@ import wave
 from pathlib import Path
 
 DOSSIER = Path(os.environ.get("VOIX_DIR", "donnees/voix"))
+GARDEES = 4  # voix en mémoire (environ 60 Mo chacune) : les dialogues passent de l'une à l'autre
 _voix: dict = {}
 _verrou = threading.Lock()
 
@@ -30,14 +33,26 @@ def _charger(nom: str):
     return PiperVoice.load(modele)
 
 
+def _locuteur(config, choix: str) -> int | None:
+    if not choix:
+        return None
+    noms = {str(k).lower(): int(n) for k, n in (config.speaker_id_map or {}).items()}
+    n = int(choix) if choix.isdigit() else noms.get(choix.lower(), -1)
+    if not 0 <= n < config.num_speakers:
+        connus = ", ".join(list(noms)[:20]) if config.num_speakers > 1 else "une seule voix dans ce modèle"
+        raise RuntimeError(f"Voix « {choix} » inconnue ({connus}).")
+    return n
+
+
 def dire(texte: str, nom: str, vitesse: float, wav: Path) -> None:
-    with _verrou:  # un seul calcul à la fois, et une seule voix gardée
-        if nom not in _voix:
-            v = _charger(nom)
-            _voix.clear()
-            _voix[nom] = v
+    nom, _, choix = nom.partition("#")
+    with _verrou:  # un seul calcul à la fois
+        v = _voix.pop(nom, None) or _charger(nom)
+        _voix[nom] = v  # la plus récente à la fin
+        while len(_voix) > GARDEES:
+            del _voix[next(iter(_voix))]
         from piper_tts import SynthesisConfig
-        base = float(getattr(_voix[nom].config, "length_scale", 1.0) or 1.0)
-        reglage = SynthesisConfig(length_scale=base / max(0.5, min(2.0, vitesse or 1.0)))
+        base = float(getattr(v.config, "length_scale", 1.0) or 1.0)
+        reglage = SynthesisConfig(speaker_id=_locuteur(v.config, choix.strip()), length_scale=base / max(0.5, min(2.0, vitesse or 1.0)))
         with wave.open(str(wav), "wb") as f:
-            _voix[nom].synthesize_wav(texte, f, syn_config=reglage)
+            v.synthesize_wav(texte, f, syn_config=reglage)

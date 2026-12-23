@@ -9,9 +9,10 @@ Tout est fait par des modèles d'IA **installés sur ton ordinateur** : le texte
 ## Ce qu'on peut faire
 
 1. **Créer un univers** : un héros, un style d'image, des personnages, des lieux, des objets. Chaque fiche a son portrait, réutilisé d'une image à l'autre pour garder la ressemblance.
-2. **Donner une idée** : le modèle propose un plan, que tu corriges.
+2. **Donner une idée** : le modèle propose un plan. Verrouille ce qui te plaît, fais refaire le reste, ajoute ou retire des étapes, même dans une histoire à choix.
 3. **Écrire et illustrer** les scènes. Tout reste modifiable, y compris la consigne exacte envoyée au dessin.
-4. **Fabriquer le pack** : un zip pour Telmi Sync, ou à copier sur la carte SD.
+4. **Donner des voix** : un conteur, des dialogues où chaque personnage a la sienne, ou vos propres voix, au micro ou depuis un fichier audio.
+5. **Fabriquer le pack** : un zip pour Telmi Sync, ou à copier sur la carte SD.
 
 ## Quel ordinateur ?
 

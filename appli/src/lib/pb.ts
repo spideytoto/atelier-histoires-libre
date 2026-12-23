@@ -92,6 +92,10 @@ export interface Fiche {
   consigne_fr?: string;
   /** Objets : « objet » (trouvé, visible) ou « jauge » (symbole d'inventaire) ; vide = proposé d'après le rôle */
   usage?: string;
+  /** Personnages : voix dans les dialogues (vide = celle du conteur), hauteur en demi-tons, vitesse (0 = normale) */
+  voix?: string;
+  voix_hauteur?: number | string;
+  voix_vitesse?: number | string;
 }
 
 export const uid = () => pb.authStore.record?.id ?? "";

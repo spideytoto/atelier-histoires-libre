@@ -333,6 +333,45 @@ class Essai(unittest.TestCase):
         self.assertEqual({p["cle"] for p in r3["plan"] if p["kind"] != "aiguillage"}, set(self.scenes(h["id"])))
         self.travail("pack", h["id"])
 
+    def test_6_dialogues_et_voix(self):
+        u = self.creer("hist_univers", proprietaire=self.moi, nom="Voix", slug="voix")
+        a = self.creer("hist_fiches", proprietaire=self.moi, univers=u["id"], type="personnage", nom="Ardoise", voix="fr_FR-tom-medium", voix_hauteur=4, voix_vitesse=1.2)
+        b = self.creer("hist_fiches", proprietaire=self.moi, univers=u["id"], type="personnage", nom="Brume")
+        h = self.creer("hist_histoires", proprietaire=self.moi, univers=u["id"], mode="simple", titre="Voix", idee="un œuf", age=6, nb_scenes=3, version=1,
+                       dialogues=True, fiches=[a["id"], b["id"]], voix="fr_FR-siwis-medium", vitesse=0.9)
+        self.travail("plan", h["id"])
+        self.travail("ecrire", h["id"])
+        sc = self.scenes_brutes(h["id"])[0]
+        self.assertGreaterEqual(len(sc["repliques"]), 2)
+        self.assertTrue({r["qui"] for r in sc["repliques"]} <= {a["id"], b["id"], ""})
+        # Répliques corrigées à la main, une voix enregistrée sur la 3e
+        rep = [{"cle": "r1", "qui": "", "texte": "Il fait nuit."}, {"cle": "r2", "qui": a["id"], "texte": "Qui est là ?"}, {"cle": "r3", "qui": b["id"], "texte": "Moi !"}]
+        url = f"/api/collections/hist_scenes/records/{sc['id']}"
+        corps = b'--x\r\nContent-Disposition: form-data; name="sons+"; filename="voix.wav"\r\nContent-Type: audio/wav\r\n\r\n' + faux_moteurs.wav() + b"\r\n--x--\r\n"
+        code, r = self.appel("PATCH", url, corps, ctype="multipart/form-data; boundary=x")
+        self.assertEqual((code, len(r["sons"])), (200, 1), r)
+        self.assertEqual(self.appel("PATCH", url, {"repliques": rep, "enregistrements": {"r3": {"fichier": r["sons"][0], "texte": "Moi !"}}})[0], 200)
+        if not shutil.which("ffmpeg") and os.name != "nt":
+            self.skipTest("ffmpeg absent")
+        faux_moteurs.recu["voix"].clear()
+        code, son = self.appel("POST", "/conteur/ecouter", {"scene": sc["id"]}, brut=True)
+        self.assertEqual(code, 200, son[:300])
+        self.assertEqual(faux_moteurs.recu["voix"], [("fr_FR-siwis-medium", "Il fait nuit.", 0.9), ("fr_FR-tom-medium", "Qui est là ?", 1.08)])
+        # Trois morceaux d'une demi-seconde et deux pauses de 0,35 s, à 96 kb/s
+        self.assertAlmostEqual(len(son) * 8 / 96000, 2.2, delta=0.2)
+        self.assertEqual(self.appel("POST", "/conteur/ecouter", {"texte": "Bonjour", "hauteur": -4, "voix": "fr_FR-tom-medium"}, brut=True)[0], 200)
+        self.travail("pack", h["id"])
+        # Scène entière enregistrée : Piper ne lit plus rien
+        self.appel("PATCH", url, {"enregistrements": {"scene": {"fichier": r["sons"][0], "texte": "x"}}})
+        faux_moteurs.recu["voix"].clear()
+        self.assertEqual(self.appel("POST", "/conteur/ecouter", {"scene": sc["id"]}, brut=True)[0], 200)
+        self.assertEqual(faux_moteurs.recu["voix"], [])
+        # Réécrite, la scène perd ses voix enregistrées ; sans dialogues, elle redevient un seul texte
+        self.appel("PATCH", f"/api/collections/hist_histoires/records/{h['id']}", {"dialogues": False})
+        self.travail("ecrire", h["id"], cle=sc["cle"])
+        sc = next(s for s in self.scenes_brutes(h["id"]) if s["id"] == sc["id"])
+        self.assertEqual((sc["sons"], bool(sc["enregistrements"]), bool(sc["repliques"])), ([], False, False))
+
 
 if __name__ == "__main__":
     unittest.main()

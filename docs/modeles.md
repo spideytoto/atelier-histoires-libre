@@ -48,7 +48,10 @@ Le texte et les images passent chacun leur tour, pour ne pas saturer la carte. C
 
 ## La voix
 
-[Piper](https://github.com/OHF-Voice/piper1-gpl) tourne sur n'importe quel ordinateur, sans carte graphique. La voix par défaut est `fr_FR-siwis-medium` ; on en change dans chaque histoire. [Écouter les voix](https://rhasspy.github.io/piper-samples/). Chaque voix a sa propre licence, à vérifier avant de publier.
+[Piper](https://github.com/OHF-Voice/piper1-gpl) tourne sur n'importe quel ordinateur, sans carte graphique. La voix par défaut est `fr_FR-siwis-medium` ; on en change dans chaque histoire, et dans la fiche de chaque personnage pour les dialogues. [Écouter les voix](https://rhasspy.github.io/piper-samples/).
+
+Certains modèles contiennent plusieurs voix. Ajoute `#` et le nom ou le numéro de la voix : `fr_FR-upmc-medium#pierre`, `fr_FR-mls-medium#12`. Une voix prend environ 60 Mo, téléchargée la première fois.
+Chaque voix a sa propre licence, à vérifier avant de publier.
 
 ## Utiliser ses propres moteurs
 

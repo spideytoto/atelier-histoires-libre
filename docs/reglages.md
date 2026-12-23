@@ -13,7 +13,7 @@ La plupart des gens n'ont rien à changer. Les réglages sont dans `reglages.jso
 | `texte_options`, `images_options` | vides | options ajoutées au lancement de llama-server ou de sd-server, par exemple `--fit-target 2048` |
 | `texte_programme`, `images_programme` | vides | chemin de ton propre llama-server ou sd-server |
 | `voix` | `fr_FR-siwis-medium` | voix Piper par défaut |
-| `piper_url` | vide | vide = Piper sur cet ordinateur ; sinon un serveur compatible `/v1/audio/speech` |
+| `piper_url` | vide | vide = Piper sur cet ordinateur ; sinon un serveur compatible `/v1/audio/speech` (pour une voix `modele#nom`, l'Atelier lui envoie `modele` et `"speaker": "nom"`, que tous ne comprennent pas) |
 | `stores`, `github_jeton` | vides | publication, voir [store.md](store.md) |
 
 Chaque réglage peut aussi venir d'une variable d'environnement : `ATELIER_PORT`, `ATELIER_TEXTE_URL`…

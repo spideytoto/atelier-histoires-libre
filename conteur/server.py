@@ -9,6 +9,7 @@ PocketBase de la personne est gardé le temps du travail : le conteur lit et éc
     POST /ranger {"histoire": id}                → remet les scènes dans l'ordre du plan
     POST /ecrire {"histoire": id, "cle": étape?} → écrit les scènes sans texte (ou réécrit celle de cette étape)
     POST /pack   {"histoire": id}                → voix Piper + images + pack Telmi (zip) enregistré sur l'histoire
+    POST /ecouter {"scene": id}                  → la scène lue (mp3), ou un essai de voix {"texte", "voix", "hauteur", "vitesse"}
     GET  /etat                                  → travaux en file
     GET  /store/depots                          → stores possibles (variable STORES) et ceux que le compte gère
     GET  /store?depot=owner/nom                 → histoires d'un store GitHub et de sa corbeille (+ admin ou non)
@@ -40,6 +41,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import wave
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -232,6 +234,48 @@ SCHEMA_SCENE = {
     "properties": {"texte": {"type": "string"}, "image_en": {"type": "string"}},
     "required": ["texte", "image_en"],
 }
+
+
+# ── Dialogues : une scène = une suite de répliques, chacune dite par le conteur ou par un personnage ──
+CONTEUR = "Conteur"
+
+
+def schema_dialogue(noms: list[str]) -> dict:
+    return {"type": "object", "required": ["repliques", "image_en"], "properties": {
+        "repliques": {"type": "array", "minItems": 1, "maxItems": 40, "items": {
+            "type": "object", "properties": {"qui": {"type": "string", "enum": [CONTEUR, *noms]}, "texte": {"type": "string"}},
+            "required": ["qui", "texte"]}},
+        "image_en": {"type": "string"}}}
+
+
+def consigne_dialogue(noms: list[str], longueur: str) -> str:
+    return (
+        f"« repliques » : la scène ({longueur} en tout), découpée dans l'ordre où elle sera lue à voix haute. « qui » : "
+        f"« {CONTEUR} » pour le récit, ou le nom du personnage qui parle ({', '.join(noms)}). Chaque personnage a sa propre voix : "
+        "sa réplique contient seulement les mots qu'il prononce, sans guillemets, sans son nom et sans « dit-il ». Le conteur raconte "
+        "tout le reste, et rapporte les paroles de ceux qui ne sont pas dans cette liste. Fais vraiment parler les personnages présents "
+        "dans la scène, avec leur caractère. Un personnage absent ne parle pas. "
+    )
+
+
+def lire_repliques(brut: list, par_nom: dict[str, dict]) -> list[dict]:
+    """Réponse du modèle → [{cle, qui (id de fiche, vide = conteur), texte}] ; deux répliques de suite du conteur sont réunies."""
+    sortie: list[dict] = []
+    for x in brut:
+        texte = re.sub(r'^[\s«»"“”—–-]+|[\s«»"“”]+$', "", str(x.get("texte") or "")) if x.get("qui") != CONTEUR else str(x.get("texte") or "").strip()
+        if not texte:
+            continue
+        qui = (par_nom.get(str(x.get("qui") or "").lower()) or {}).get("id", "")
+        if not qui and sortie and not sortie[-1]["qui"]:
+            sortie[-1]["texte"] += " " + texte
+        else:
+            sortie.append({"cle": cle_neuve(), "qui": qui, "texte": texte})
+    return sortie
+
+
+def assembler(repliques: list[dict], noms: dict[str, str]) -> str:
+    """Le texte entier de la scène (même forme que dans l'appli) : relu par le modèle pour la suite, et compté dans l'appli."""
+    return "\n".join(f"{noms[r['qui']]} : « {r['texte']} »" if r.get("qui") in noms else r["texte"] for r in repliques)
 
 
 SCHEMA_PLAN_TETE = {
@@ -582,6 +626,8 @@ def ecrire_scenes(pb: PB, hid: str, args: dict) -> None:
         raise RuntimeError("Pas encore de plan : propose ou écris d'abord le plan.")
     inter = any("kind" in p for p in plan)
     plan = avec_cles(plan)
+    noms = {f["id"]: f["nom"] for f in fiches if f.get("type") == "personnage"}
+    parleurs = list(noms.values()) if h.get("dialogues") else []
     # Scène n° ordre = nœud plan[ordre - 1] ; les aiguillages (silencieux) n'ont pas de scène
     existantes = aligner(pb, hid, plan)
     cible = next((i for i, p in enumerate(plan, 1) if p["cle"] == args.get("cle")), None)
@@ -637,14 +683,19 @@ def ecrire_scenes(pb: PB, hid: str, args: dict) -> None:
                 + (f"L'enfant vient de choisir : « {choix_fait} ».\n" if choix_fait else "")
                 + f"\nÉcris maintenant {quoi}\n"
                 + (f"Consigne pour cette version : {consigne}\n" if consigne else "")
-                + f"« texte » : {longueur}, à lire à voix haute, qui enchaîne avec ce qui précède. "
+                + (consigne_dialogue(parleurs, longueur) if parleurs else f"« texte » : {longueur}, à lire à voix haute, qui enchaîne avec ce qui précède. ")
+                +
                 "« image_en » : en anglais, la description de l'illustration de ce moment, 60 mots au plus. Nomme chaque "
                 "fiche présente par son NOM EXACT (tel qu'écrit dans sa fiche), sans décrire son apparence : l'appli la "
                 "remplace par son image de référence. Décris seulement ce qui change dans ce moment : action, pose, "
                 "expression, place dans le cadre, cadrage, lumière, et les éléments qui ne sont pas des fiches."
             )
-            r = llm_json(regles_ecriture(h), user, SCHEMA_SCENE, 1200)
+            r = llm_json(regles_ecriture(h), user, schema_dialogue(parleurs) if parleurs else SCHEMA_SCENE, 2000 if parleurs else 1200)
+            repliques = lire_repliques(r["repliques"], par_nom) if parleurs else []
+            if parleurs:
+                r["texte"] = assembler(repliques, noms)
             data = {"histoire": hid, "ordre": i, "cle": p["cle"], "titre": p["titre"], "texte": r["texte"].strip(),
+                    "repliques": repliques, "enregistrements": None, "sons": [],  # une voix enregistrée ne va plus avec un texte réécrit
                     "prompt_en": r["image_en"].strip(), "fiches": [f["id"] for f in presentes]}
         if i in existantes:
             existantes[i] = pb.patch(S, existantes[i]["id"], data)
@@ -673,27 +724,95 @@ def image(src: Path | None, dest: Path, w: int, h: int, mode: str = "crop") -> N
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vf", vf, "-frames:v", "1", str(dest)])
 
 
-def voix(text: str, dest: Path, voix_piper: str = "", vitesse: float = 1.0) -> None:
-    v = (voix_piper or "").strip() or PIPER_VOICE
-    wav = dest.with_suffix(".wav")
-    if PIPER_URL:
-        payload = {"model": v, "voice": v, "input": text, "response_format": "wav", "speed": vitesse}
-        req = urllib.request.Request(f"{PIPER_URL}/v1/audio/speech", data=json.dumps(payload).encode(),
-                                     headers={"Content-Type": "application/json"}, method="POST")
-        if PIPER_API_KEY:
-            req.add_header("Authorization", f"Bearer {PIPER_API_KEY}")
+PAUSE = 0.35  # secondes entre deux répliques
+
+
+def piper(text: str, wav: Path, v: str, vitesse: float) -> None:
+    v = (v or "").strip() or PIPER_VOICE
+    vitesse = max(0.5, min(2.0, vitesse))
+    if not PIPER_URL:
+        return piper_local.dire(text, v, vitesse, wav)
+    nom, _, locuteur = v.partition("#")
+    payload = {"model": nom, "voice": nom, "input": text, "response_format": "wav", "speed": vitesse, **({"speaker": locuteur} if locuteur else {})}
+    req = urllib.request.Request(f"{PIPER_URL}/v1/audio/speech", data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    if PIPER_API_KEY:
+        req.add_header("Authorization", f"Bearer {PIPER_API_KEY}")
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r, open(wav, "wb") as f:
+            shutil.copyfileobj(r, f)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Piper : erreur {e.code} {e.read().decode('utf-8', 'replace')[:200]}") from None
+    except OSError as e:
+        raise RuntimeError(f"Piper injoignable ({e}) : vérifie « piper_url » dans reglages.json.") from None
+
+
+def normaliser(src: Path, dest: Path, hauteur: float = 0) -> None:
+    """Même volume partout, en wav mono 44,1 kHz. hauteur : en demi-tons, sans changer la durée."""
+    f = 2 ** (max(-6.0, min(6.0, hauteur)) / 12)
+    ton = f"aresample=44100,asetrate={round(44100 * f)},aresample=44100,atempo={1 / f:.5f}," if abs(f - 1) > 0.001 else ""
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vn", "-af", f"{ton}loudnorm=I=-16:TP=-1.5:LRA=11",
+         "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(dest)])
+
+
+class Voix:
+    """Fabrique les sons d'une histoire : voix enregistrée si elle existe, sinon Piper avec la voix du conteur ou du personnage."""
+
+    def __init__(self, pb: PB, h: dict, dossier: Path):
+        self.pb, self.dossier = pb, dossier
+        self.voix = (h.get("voix") or "").strip()
+        self.vitesse = max(0.7, min(1.4, float(h.get("vitesse") or 1)))
+        self.fiches = {f["id"]: f for f in pb.list("hist_fiches", f'univers = "{h["univers"]}" && type = "personnage"')} if h.get("univers") else {}
+        self.n = 0
+
+    def lire(self, texte: str, qui: str = "") -> Path:
+        """Texte lu par Piper. La voix vide d'un personnage est celle du conteur ; sa vitesse s'ajoute à celle de l'histoire."""
+        f = self.fiches.get(qui) or {}
+        self.n += 1
+        brut, wav = self.dossier / f"v{self.n}.brut", self.dossier / f"v{self.n}.wav"
+        piper(texte, brut, f.get("voix") or self.voix, self.vitesse * float(f.get("voix_vitesse") or 1))
+        normaliser(brut, wav, float(f.get("voix_hauteur") or 0))
+        brut.unlink()
+        return wav
+
+    def enregistre(self, rec: dict, fichier: str, quoi: str) -> Path:
+        self.n += 1
+        brut, wav = self.dossier / f"brut{self.n}{Path(fichier).suffix}", self.dossier / f"v{self.n}.wav"
+        self.pb.download(rec, fichier, brut)
         try:
-            with urllib.request.urlopen(req, timeout=300) as r, open(wav, "wb") as f:
-                shutil.copyfileobj(r, f)
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Piper : erreur {e.code} {e.read().decode('utf-8', 'replace')[:200]}") from None
-        except OSError as e:
-            raise RuntimeError(f"Piper injoignable ({e}) : vérifie « piper_url » dans reglages.json.") from None
-    else:
-        piper_local.dire(text, v, vitesse, wav)
-    run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), "-vn", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-         "-ar", "44100", "-ac", "1", "-b:a", "96k", str(dest)])
-    wav.unlink()
+            normaliser(brut, wav)
+        except RuntimeError as e:
+            raise RuntimeError(f"Voix enregistrée illisible ({quoi}) : refais-la ou retire-la. {str(e)[-200:]}") from None
+        brut.unlink()
+        return wav
+
+    def scene(self, sc: dict, dest: Path) -> None:
+        sons = {c: e["fichier"] for c, e in (sc.get("enregistrements") or {}).items() if e.get("fichier") in (sc.get("sons") or [])}
+        quoi = f"scène {sc['ordre']}"
+        if "scene" in sons:
+            morceaux = [self.enregistre(sc, sons["scene"], quoi)]
+        elif sc.get("repliques"):
+            morceaux = [self.enregistre(sc, sons[r["cle"]], quoi) if r.get("cle") in sons else self.lire(r["texte"], r.get("qui") or "")
+                        for r in sc["repliques"] if (r.get("texte") or "").strip() or r.get("cle") in sons]
+        else:
+            morceaux = [self.lire(sc["texte"])]
+        self.finir(morceaux, dest)
+
+    def annonce(self, h: dict, texte: str, dest: Path) -> None:
+        self.finir([self.enregistre(h, h["annonce_son"], "annonce") if h.get("annonce_son") else self.lire(texte)], dest)
+
+    def finir(self, morceaux: list[Path], dest: Path) -> None:
+        """Met les morceaux bout à bout, avec une courte pause, en mp3."""
+        tout = self.dossier / "tout.wav"
+        with wave.open(str(tout), "wb") as w:
+            w.setparams((1, 2, 44100, 0, "NONE", ""))
+            for i, m in enumerate(morceaux):
+                if i:
+                    w.writeframes(b"\0\0" * int(44100 * PAUSE))
+                with wave.open(str(m), "rb") as r:
+                    w.writeframes(r.readframes(r.getnframes()))
+                m.unlink()
+        run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(tout), "-b:a", "96k", str(dest)])
 
 
 def slug(text: str) -> str:
@@ -771,16 +890,15 @@ def fabriquer_pack(pb: PB, hid: str, _args: dict) -> None:
         avec_voix = [n for n in graphe if n in enregistrements]
         total = len(avec_voix) + 1
         pb.patch(H, hid, {"travail": f"Pack : voix de l'annonce (1/{total})"})
-        vp = (h.get("voix") or "").strip()
-        vitesse = max(0.7, min(1.4, float(h.get("vitesse") or 1)))
-        voix(story["annonce"], out / "title.mp3", vp, vitesse)
+        voix = Voix(pb, h, sources)
+        voix.annonce(h, story["annonce"], out / "title.mp3")
         premiere = None
         for i, n in enumerate(avec_voix, 2):
             pb.patch(H, hid, {"travail": f"Pack : scène {enregistrements[n]['ordre']} ({i}/{total})"})
             src = source(images.get(n))
             premiere = premiere or src
             image(src, out / "images" / f"{keys[n]}.png", 640, 480)
-            voix(enregistrements[n]["texte"], out / "audios" / f"{keys[n]}.mp3", vp, vitesse)
+            voix.scene(enregistrements[n], out / "audios" / f"{keys[n]}.mp3")
         for i, o in enumerate(inventaire):
             icone = None
             if o.get("fiche"):
@@ -928,6 +1046,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _ecouter(self) -> None:
+        """Aperçu (mp3) : une scène entière {"scene": id}, ou un texte {"texte", "voix", "hauteur", "vitesse"}."""
+        pb = PB(self.headers.get("Authorization", ""))
+        try:
+            args = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp) / "son.mp3"
+                if args.get("scene"):
+                    sc = pb.get(S, str(args["scene"]))
+                    Voix(pb, pb.get(H, sc["histoire"]), Path(tmp)).scene(sc, dest)
+                else:
+                    v = Voix(pb, {"voix": args.get("voix_conteur"), "vitesse": args.get("vitesse_conteur")}, Path(tmp))
+                    v.fiches = {"x": {"voix": args.get("voix"), "voix_hauteur": args.get("hauteur"), "voix_vitesse": args.get("vitesse")}}
+                    v.finir([v.lire(str(args.get("texte") or "")[:2000] or "Bonjour.", "x")], dest)
+                data = dest.read_bytes()
+        except (RuntimeError, ValueError, TypeError, KeyError) as e:
+            traceback.print_exc()
+            return self._send(502, {"error": str(e)[:900]})
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):  # noqa: N802
         if self.path.startswith("/sd"):
             return self._sd()
@@ -943,6 +1085,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/store"):
             return self._store("POST")
         kind = self.path.strip("/").split("?")[0]
+        if kind == "ecouter":
+            return self._ecouter()
         if kind not in TRAVAUX:
             return self._send(404, {"error": "inconnu"})
         token = self.headers.get("Authorization", "")

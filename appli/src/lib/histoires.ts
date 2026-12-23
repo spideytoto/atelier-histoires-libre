@@ -1,6 +1,7 @@
 import { Fiche, Univers, avecRetry, pb, reduireImage, uid } from "./pb";
 import { PROMPT_MAX, styleCourt } from "./images";
 import { usageObjet } from "./pb";
+import type { Enregistrement } from "./voix";
 
 // ── Histoires (hist_histoires) et scènes (hist_scenes), partagées comme les univers ──
 type Regle = [string, string, number];
@@ -65,17 +66,6 @@ export function simuler(plan: PlanScene[], parties = 2000): Record<string, numbe
   return Object.fromEntries(Object.entries(fins).map(([f, c]) => [f, Math.round((100 * c) / parties)]));
 }
 
-/** Voix Piper françaises ; « Autre » = nom de modèle libre. */
-export const VOIX_PIPER: { v: string; t: string }[] = [
-  { v: "fr_FR-siwis-medium", t: "Siwis — medium (défaut, féminine)" },
-  { v: "fr_FR-siwis-low", t: "Siwis — low (plus légère/rapide)" },
-  { v: "fr_FR-upmc-medium", t: "UPMC — medium" },
-  { v: "fr_FR-tom-medium", t: "Tom — medium (masculine)" },
-  { v: "fr_FR-gilles-low", t: "Gilles — low (masculine, légère)" },
-  { v: "fr_FR-mls-medium", t: "MLS — medium" },
-  { v: "fr_FR-mls_1840-low", t: "MLS 1840 — low" },
-];
-
 export type TypeDefi = "" | "combat" | "apprivoiser" | "epreuve";
 export interface Defi {
   /** Étape (1 à N) où se trouve le défi : l'enfant peut l'affronter ou l'éviter, puis la quête reprend */
@@ -126,6 +116,11 @@ export interface Histoire {
   consigne_titre?: string;
   /** Voix Piper du pack (nom du modèle) ; vide = voix par défaut du conteur (PIPER_VOICE) */
   voix?: string;
+  /** Les scènes sont écrites en répliques (conteur et personnages) */
+  dialogues?: boolean;
+  /** Annonce enregistrée, et le texte lu ce jour-là */
+  annonce_son?: string;
+  annonce_lue?: string;
   /** Vitesse de lecture Piper, 0,7 à 1,4 (1 = normale) */
   vitesse?: number;
   /** Fiches envoyées en image pour la couverture, dans l'ordre ; vide = choix automatique */
@@ -155,7 +150,21 @@ export interface Scene {
   image_job: string;
   /** Consigne d'image écrite à la main (anglais, envoyée telle quelle) ; vide = consigne automatique */
   consigne?: string;
+  /** Scène en dialogues ; vide = un seul texte lu par le conteur */
+  repliques?: Replique[] | null;
+  /** Voix enregistrées : clé de réplique, ou « scene » pour la scène entière */
+  enregistrements?: Record<string, Enregistrement> | null;
+  sons?: string[];
 }
+
+/** qui : id d'une fiche personnage ; vide = le conteur */
+export interface Replique { cle: string; qui: string; texte: string }
+
+/** Le texte entier d'une scène en dialogues (même forme que dans le conteur) */
+export const assembler = (repliques: Replique[], fiches: Fiche[]) => repliques.filter((r) => r.texte.trim()).map((r) => {
+  const nom = fiches.find((f) => f.id === r.qui)?.nom;
+  return nom ? `${nom} : « ${r.texte.trim()} »` : r.texte.trim();
+}).join("\n");
 
 const H = "hist_histoires";
 const S = "hist_scenes";

@@ -3,12 +3,14 @@ import { Copy, ImagePlus, Languages, Loader2, RotateCcw, Save, Trash2, X } from 
 import { Button, Card, Input, Label } from "../components/ui";
 import { Fiche, FicheType, TYPES, usageObjet, Univers, messageErreur, deleteFiche, fileUrl, getFiche, getUnivers, saveFiche } from "../lib/pb";
 import { consigneFrDefaut, lireFichier, promptImage, traduireConsigne, traduireFiche } from "../lib/images";
+import { VoixPersonnage } from "../components/Voix";
 import Generateur from "../components/Generateur";
 import { go, poserGarde } from "../lib/route";
 
 /** Texte comparé comme PocketBase le garde : fins de ligne \n, sans espaces au début ni à la fin (texte collé). */
 const net = (t: unknown) => String(t ?? "").replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").trim();
-const VIDE = { nom: "", role: "", fiche_fr: "", prompt_en: "", consigne_fr: "", consigne: "", usage: "" };
+const VIDE = { nom: "", role: "", fiche_fr: "", prompt_en: "", consigne_fr: "", consigne: "", usage: "", voix: "", voix_hauteur: "0", voix_vitesse: "0" };
+const champs = (r: Fiche) => Object.fromEntries((Object.keys(VIDE) as (keyof typeof VIDE)[]).map((k) => [k, String(r[k] ?? VIDE[k])])) as typeof VIDE;
 
 export default function FichePage({ univers, id, nouveauType }: { univers: string; id?: string; nouveauType?: FicheType }) {
   const [f, setF] = useState<Fiche | null>(null);
@@ -25,7 +27,7 @@ export default function FichePage({ univers, id, nouveauType }: { univers: strin
 
   useEffect(() => {
     if (!id) return;
-    getFiche(id).then((r) => { setF(r); setV({ nom: r.nom, role: r.role, fiche_fr: r.fiche_fr, prompt_en: r.prompt_en, consigne_fr: r.consigne_fr ?? "", consigne: r.consigne ?? "", usage: r.usage ?? "" }); })
+    getFiche(id).then((r) => { setF(r); setV(champs(r)); })
       .catch((e) => setErr(e?.message || "Fiche introuvable"));
   }, [id]);
   useEffect(() => { getUnivers(univers).then(setU).catch(() => setU(null)); }, [univers]);
@@ -40,7 +42,7 @@ export default function FichePage({ univers, id, nouveauType }: { univers: strin
   };
 
   // Changements pas encore enregistrés (fiche existante)
-  const modifie = !!f && (image !== undefined || (Object.keys(VIDE) as (keyof typeof VIDE)[]).some((k) => net(v[k]) !== net(f[k])));
+  const modifie = !!f && (image !== undefined || (Object.keys(VIDE) as (keyof typeof VIDE)[]).some((k) => net(v[k]) !== net(champs(f)[k])));
   useEffect(() => {
     if (!modifie) { poserGarde(null); return; }
     poserGarde(() => window.confirm("Des changements ne sont pas enregistrés. Quitter quand même ?"));
@@ -53,7 +55,7 @@ export default function FichePage({ univers, id, nouveauType }: { univers: strin
     const propre = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, net(x)])) as typeof v;
     const r = await saveFiche({ ...propre, type, univers }, f?.id, image);
     // PocketBase ignore sans rien dire un champ qui n'existe pas dans la collection : la fiche resterait « modifiée »
-    const absents = (Object.keys(VIDE) as (keyof typeof VIDE)[]).filter((k) => v[k] && !(k in r));
+    const absents = (Object.keys(VIDE) as (keyof typeof VIDE)[]).filter((k) => v[k] !== VIDE[k] && !(k in r));
     if (absents.length) {
       setF(r);
       throw new Error(`Champ${absents.length > 1 ? "s" : ""} absent${absents.length > 1 ? "s" : ""} dans PocketBase (collection hist_fiches) : ${absents.join(", ")}. `
@@ -121,7 +123,7 @@ export default function FichePage({ univers, id, nouveauType }: { univers: strin
         const blob = await lireFichier(fileUrl({ ...f, collectionName: "hist_fiches" }, "image"));
         copie = new File([blob], f.image.replace(/_[a-z0-9]{10}(\.[a-z]+)$/i, "$1"), { type: blob.type || "image/png" });
       }
-      const n = await saveFiche({ univers: f.univers, type: f.type, nom: `${f.nom} (copie)`, role: f.role, fiche_fr: f.fiche_fr, prompt_en: "", consigne_fr: f.consigne_fr ?? "", consigne: "", usage: f.usage ?? "" }, undefined, copie); // description anglaise refaite d'après la fiche modifiée
+      const n = await saveFiche({ univers: f.univers, type: f.type, nom: `${f.nom} (copie)`, role: f.role, fiche_fr: f.fiche_fr, prompt_en: "", consigne_fr: f.consigne_fr ?? "", consigne: "", usage: f.usage ?? "", voix: f.voix, voix_hauteur: f.voix_hauteur, voix_vitesse: f.voix_vitesse }, undefined, copie); // description anglaise refaite d'après la fiche modifiée
       go(`/u/${univers}/f/${n.id}`);
     } catch (e) { setErr(messageErreur(e, "Copie impossible")); } finally { setBusy(false); }
   };
@@ -230,6 +232,11 @@ export default function FichePage({ univers, id, nouveauType }: { univers: strin
                 placeholder={u && v.prompt_en.trim() ? `Vide = consigne par défaut :\n${promptImage(u, { type, prompt_en: v.prompt_en }, false)}` : "Vide = consigne par défaut (cadrage du type + description anglaise + style de l'univers)"} />
               <p className="text-xs text-muted-foreground">Seulement ce qui se voit. Pose, angle, décor… : tout ce qui part vers le modèle d'image est ici (1200 caractères au plus). Avec « Garder la ressemblance », la phrase « Keep the same … as in image 1. » est ajoutée devant.</p>
             </div>
+            {type === "personnage" && (
+              <VoixPersonnage nom={v.nom} v={{ voix: v.voix, hauteur: Number(v.voix_hauteur) || 0, vitesse: Number(v.voix_vitesse) || 1 }}
+                onChange={(d) => setV((o) => ({ ...o, ...(d.voix !== undefined ? { voix: d.voix } : {}), ...(d.hauteur !== undefined ? { voix_hauteur: String(d.hauteur) } : {}),
+                  ...(d.vitesse !== undefined ? { voix_vitesse: String(d.vitesse) } : {}) }))} />
+            )}
             <div className="flex gap-2">
               <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => choisir(e.target.files?.[0])} />
               <Button type="button" variant="outline" className="flex-1" onClick={() => fileRef.current?.click()}><ImagePlus className="h-4 w-4" />Charger une image</Button>
@@ -239,7 +246,7 @@ export default function FichePage({ univers, id, nouveauType }: { univers: strin
             {f ? (
               modifie && (
                 <div className="sticky bottom-2 z-10 grid grid-cols-2 gap-2 rounded-xl bg-background/90 p-1 backdrop-blur">
-                  <Button type="button" variant="outline" onClick={() => { setV({ nom: f.nom, role: f.role, fiche_fr: f.fiche_fr, prompt_en: f.prompt_en, consigne_fr: f.consigne_fr ?? "", consigne: f.consigne ?? "", usage: f.usage ?? "" }); setImage(undefined); setApercu(""); }}>Annuler</Button>
+                  <Button type="button" variant="outline" onClick={() => { setV(champs(f)); setImage(undefined); setApercu(""); }}>Annuler</Button>
                   <Button type="submit" disabled={busy || !v.nom.trim()}><Save className="h-4 w-4" />{busy ? "Enregistrement…" : "Enregistrer"}</Button>
                 </div>
               )

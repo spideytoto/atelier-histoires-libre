@@ -4,10 +4,13 @@ import { Button, Card, Input, Label } from "../components/ui";
 import { Fiche, FicheType, TYPES, Univers, usageObjet, currentUser, fileUrl, getUnivers, listFiches, messageErreur } from "../lib/pb";
 import { LIBELLES, demanderDessin, imageTravail, listeTravaux, supprimerTravail } from "../lib/images";
 import {
-  DEFI_VIDE, Defi, Histoire, Travail, avecCles, cleScene, lireDefis, VOIX_PIPER, PlanScene, Scene, TAILLE_COUVERTURE, TAILLE_SCENE, conteur, deleteHistoire, getHistoire, listScenes,
+  DEFI_VIDE, Defi, Histoire, Replique, Travail, assembler, avecCles, cleNeuve, cleScene, lireDefis, PlanScene, Scene, TAILLE_COUVERTURE, TAILLE_SCENE, conteur, deleteHistoire, getHistoire, listScenes,
   promptCouverture, promptEcranTitre, telechargerSd, copierSurCarte, copieDirectePossible, TAILLE_TITRE, promptScene, referencesScene, MAX_REFERENCES, saveHistoire, saveScene, simuler, travailBloque,
 } from "../lib/histoires";
 import PlanEditeur, { LIBELLE_NOEUD } from "../components/PlanEditeur";
+import Repliques from "../components/Repliques";
+import { Ecouter, Enregistreur, SelectVoix } from "../components/Voix";
+import { VOIX_PIPER, enregistrerAnnonce, enregistrerSon, urlSon } from "../lib/voix";
 import { go } from "../lib/route";
 import { Depot, depotDe, lireDepots, publierHistoire } from "../lib/store";
 import { cn } from "../lib/utils";
@@ -43,23 +46,16 @@ function ConsigneModifiable({ titre, auto, valeur, disabled, onSave }: { titre: 
   );
 }
 
-function ChoixVoix({ h, disabled, onSave }: { h: Histoire; disabled: boolean; onSave: (d: Partial<Histoire>) => void }) {
+function ChoixVoix({ h, personnages, univers, disabled, onSave }: { h: Histoire; personnages: Fiche[]; univers: string; disabled: boolean; onSave: (d: Partial<Histoire>) => void }) {
   const voix = h.voix || VOIX_PIPER[0].v;
-  const connue = VOIX_PIPER.some((x) => x.v === voix);
-  const [autre, setAutre] = useState(!connue);
-  const [nom, setNom] = useState(connue ? "" : voix);
   const [vitesse, setVitesse] = useState(h.vitesse || 1);
+  const nomVoix = (v?: string) => (v ? VOIX_PIPER.find((x) => x.v === v)?.t ?? v : "comme le conteur");
   return (
     <div className="space-y-2 rounded-lg border border-input p-2">
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label htmlFor="h-voix">Voix Piper (français)</Label>
-          <select id="h-voix" value={autre ? "__autre__" : voix} disabled={disabled}
-            onChange={(e) => { if (e.target.value === "__autre__") setAutre(true); else { setAutre(false); onSave({ voix: e.target.value }); } }}
-            className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
-            {VOIX_PIPER.map((x) => <option key={x.v} value={x.v}>{x.t}</option>)}
-            <option value="__autre__">Autre — nom personnalisé…</option>
-          </select>
+          <Label htmlFor="h-voix">Voix du conteur</Label>
+          <SelectVoix id="h-voix" valeur={voix} disabled={disabled} onChange={(v) => onSave({ voix: v })} />
         </div>
         <div className="space-y-1">
           <Label htmlFor="h-vitesse">Vitesse de lecture : {vitesse.toFixed(2)}×</Label>
@@ -67,18 +63,30 @@ function ChoixVoix({ h, disabled, onSave }: { h: Histoire; disabled: boolean; on
             onChange={(e) => setVitesse(Number(e.target.value))} onPointerUp={() => onSave({ vitesse })} onKeyUp={() => onSave({ vitesse })} />
         </div>
       </div>
-      {autre && (
-        <div className="flex gap-2">
-          <Input value={nom} placeholder="ex. fr_FR-siwis-medium, fr_BE-…" aria-label="Nom de la voix personnalisée" disabled={disabled}
-            onChange={(e) => setNom(e.target.value)} className="flex-1" />
-          <Button variant="outline" disabled={disabled || !nom.trim()} onClick={() => onSave({ voix: nom.trim() })}>Utiliser</Button>
+      <Ecouter titre="Essayer la voix du conteur" disabled={disabled} essai={() => ({ voix, vitesse, texte: "Il était une fois un petit dragon qui voulait voir la mer. Et toi, tu viens avec lui ?" })} />
+      {personnages.length > 0 && (
+        <div className="space-y-1 text-xs">
+          <p className="font-semibold">Voix des personnages, dans les scènes en dialogues</p>
+          <ul className="flex flex-wrap gap-1">
+            {personnages.map((f) => {
+              const ton = Number(f.voix_hauteur) || 0;
+              return (
+                <li key={f.id}>
+                  <button type="button" onClick={() => go(`/u/${univers}/f/${f.id}`)} className="rounded-full border border-input px-2 py-1">
+                    <b>{f.nom}</b> : {nomVoix(f.voix)}{ton ? `, ${ton > 0 ? "+" : ""}${ton}` : ""}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-muted-foreground">Touche un personnage pour changer sa voix, sa hauteur ou sa vitesse.</p>
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Pour écouter chaque voix avant de choisir :{" "}
+        D'autres voix à écouter :{" "}
         <a href="https://rhasspy.github.io/piper-samples/" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">rhasspy.github.io/piper-samples</a>{" "}
-        (section français). D'autres voix existent : « Autre » et le nom exact du modèle (format langue_RÉGION-nom-qualité). La voix doit
-        aussi être installée sur le serveur Piper. Refais le pack après un changement.
+        (section française), puis « Autre » et le nom exact. Certains modèles contiennent plusieurs voix : ajoute # et un numéro, par
+        exemple fr_FR-mls-medium#12. Une voix nouvelle est téléchargée la première fois. Refais le pack après un changement.
       </p>
     </div>
   );
@@ -224,8 +232,9 @@ function References({ s, fiches, candidats, disabled, onChange }: {
   );
 }
 
-function SceneCard({ s, n, total, kind, fiches, candidats, u, occupe, suivi, onSave, onIllustrer, onAnnuler, onReecrire }: {
-  s: Scene; n: number; total: number; kind?: string; fiches: Fiche[]; candidats: Fiche[]; u: Univers; occupe: boolean; suivi: string;
+function SceneCard({ s, n, total, kind, fiches, candidats, personnages, u, occupe, suivi, onSave, onSon, onIllustrer, onAnnuler, onReecrire }: {
+  s: Scene; n: number; total: number; kind?: string; fiches: Fiche[]; candidats: Fiche[]; personnages: Fiche[]; u: Univers; occupe: boolean; suivi: string;
+  onSon: (s: Scene, cle: string, son: Blob | null, texte: string) => Promise<void>;
   onSave: (s: Scene, data: Partial<Scene>) => Promise<void>; onIllustrer: (s: Scene) => void; onAnnuler: (s: Scene) => void;
   onReecrire: (s: Scene, consigne: string) => void;
 }) {
@@ -234,18 +243,31 @@ function SceneCard({ s, n, total, kind, fiches, candidats, u, occupe, suivi, onS
   const [consigne, setConsigne] = useState("");
   const [ouvert, setOuvert] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [repliques, setRepliques] = useState<Replique[]>(s.repliques ?? []);
   useEffect(() => { setTexte(s.texte); setPrompt(s.prompt_en); }, [s.texte, s.prompt_en]);
+  const gardees = JSON.stringify(s.repliques ?? []);
+  useEffect(() => setRepliques(JSON.parse(gardees)), [gardees]);
+  const dialogue = repliques.length > 0;
+  const complet = dialogue ? assembler(repliques, personnages) : texte;
+  const nbSons = Object.keys(s.enregistrements ?? {}).length;
+  const maVoix = (quoi: string) => (
+    <Enregistreur quoi={quoi} texte={complet} actuel={s.enregistrements?.scene} disabled={busy || occupe || modifie}
+      url={s.enregistrements?.scene ? urlSon(s, s.enregistrements.scene.fichier) : ""} onSon={(son) => onSon(s, "scene", son, complet)} />
+  );
   const net = (t: string) => (t ?? "").replace(/\r\n?/g, "\n").trim();
-  const modifie = net(texte) !== net(s.texte) || net(prompt) !== net(s.prompt_en);
+  const modifie = (dialogue || gardees !== "[]" ? JSON.stringify(repliques) !== gardees || (!dialogue && net(texte) !== net(s.texte)) : net(texte) !== net(s.texte)) || net(prompt) !== net(s.prompt_en);
   const avec = s.fiches.map((id) => fiches.find((f) => f.id === id)?.nom).filter(Boolean).join(", ");
-  const mots = texte.trim() ? texte.trim().split(/\s+/).length : 0;
+  const mots = complet.trim() ? complet.trim().split(/\s+/).length : 0;
   if (kind === "entree") {
     // Entrée de menu : seulement le libellé lu par la console ; elle montre l'image de la scène où elle mène
     return (
-      <Card className="ml-6 flex items-center gap-2 border-primary/40 p-2">
+      <Card className="ml-6 space-y-1 border-primary/40 p-2">
+        <div className="flex items-center gap-2">
         <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-primary">Choix</span>
         <Input value={texte} onChange={(e) => setTexte(e.target.value)} aria-label={`Choix ${n}`} className="h-8 flex-1" />
         {modifie && <Button disabled={busy} onClick={async () => { setBusy(true); try { await onSave(s, { texte }); } finally { setBusy(false); } }}>OK</Button>}
+        </div>
+        {maVoix(`choix ${n}`)}
       </Card>
     );
   }
@@ -267,8 +289,22 @@ function SceneCard({ s, n, total, kind, fiches, candidats, u, occupe, suivi, onS
       <div className="space-y-2 p-3">
         <p className="font-bold">{s.titre}</p>
         {avec && <p className="text-xs text-muted-foreground">Avec : {avec}</p>}
-        <textarea value={texte} onChange={(e) => setTexte(e.target.value)} rows={8} className={zone} aria-label={`Texte de la scène ${n}`} />
-        <p className="text-xs text-muted-foreground">{mots} mots · environ {Math.max(1, Math.round(mots / 150))} min de lecture</p>
+        {dialogue
+          ? <Repliques s={s} repliques={repliques} personnages={personnages} modifie={modifie} disabled={busy || occupe} onChange={setRepliques} onSon={(cle, son, t) => onSon(s, cle, son, t)} />
+          : <textarea value={texte} onChange={(e) => setTexte(e.target.value)} rows={8} className={zone} aria-label={`Texte de la scène ${n}`} />}
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>{mots} mots · environ {Math.max(1, Math.round(mots / 150))} min de lecture</span>
+          <button type="button" className="underline disabled:opacity-50" disabled={busy || occupe} onClick={() => {
+            if (dialogue) { setTexte(complet); setRepliques([]); }
+            else setRepliques([{ cle: cleNeuve(), qui: "", texte }]);
+          }}>{dialogue ? "Revenir à un seul texte" : "Découper en répliques"}</button>
+        </div>
+        <div className="rounded-lg bg-muted p-2">
+          <p className="text-xs font-semibold">Voix de la scène{s.enregistrements?.scene && dialogue ? " (ton enregistrement remplace toutes les répliques)" : ""}</p>
+          {maVoix(`scène ${n} entière`)}
+          {modifie && <p className="text-xs text-muted-foreground">Enregistre d'abord la scène pour t'enregistrer ou l'écouter.</p>}
+          <Ecouter key={s.texte + JSON.stringify(s.enregistrements)} titre="Écouter la scène" disabled={busy || occupe || modifie || !complet.trim()} essai={() => ({ scene: s.id })} />
+        </div>
         <details>
           <summary className="cursor-pointer text-xs text-muted-foreground">Description de l'image (anglais)</summary>
           <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} className={cn(zone, "mt-1")} aria-label="Description de l'image" />
@@ -279,7 +315,7 @@ function SceneCard({ s, n, total, kind, fiches, candidats, u, occupe, suivi, onS
           auto={promptScene(u, { ...s, prompt_en: prompt, consigne: "" }, referencesScene(s, fiches), fiches)}
           onSave={async (consigne) => { setBusy(true); try { await onSave(s, { consigne }); } finally { setBusy(false); } }} />
         {modifie && (
-          <Button className="w-full" disabled={busy} onClick={async () => { setBusy(true); try { await onSave(s, { texte, prompt_en: prompt }); } finally { setBusy(false); } }}>
+          <Button className="w-full" disabled={busy} onClick={async () => { setBusy(true); try { await onSave(s, { texte: complet, repliques: repliques.filter((r) => r.texte.trim()), prompt_en: prompt }); } finally { setBusy(false); } }}>
             {busy ? "Enregistrement…" : "Enregistrer la scène"}
           </Button>
         )}
@@ -292,7 +328,9 @@ function SceneCard({ s, n, total, kind, fiches, candidats, u, occupe, suivi, onS
         {ouvert && (
           <div className="space-y-2 rounded-lg bg-muted p-2">
             <Input value={consigne} onChange={(e) => setConsigne(e.target.value)} placeholder="Consigne (facultatif) : plus drôle, plus court…" />
-            <Button className="w-full" disabled={occupe} onClick={() => { onReecrire(s, consigne); setOuvert(false); setConsigne(""); }}>
+            <Button className="w-full" disabled={occupe} onClick={() => {
+              if (nbSons && !window.confirm(`Réécrire la scène efface ${nbSons > 1 ? `ses ${nbSons} voix enregistrées` : "sa voix enregistrée"}. Continuer ?`)) return;
+              onReecrire(s, consigne); setOuvert(false); setConsigne(""); }}>
               <Wand2 className="h-4 w-4" />Réécrire cette scène
             </Button>
           </div>
@@ -300,6 +338,14 @@ function SceneCard({ s, n, total, kind, fiches, candidats, u, occupe, suivi, onS
       </div>
     </Card>
   );
+}
+
+/** Les voix enregistrées d'une réplique retirée partent avec elle. */
+function sonsRestants(s: Scene, repliques?: Replique[] | null): Partial<Scene> {
+  if (!repliques || !s.enregistrements) return {};
+  const garde = Object.fromEntries(Object.entries(s.enregistrements).filter(([c]) => c === "scene" || repliques.some((r) => r.cle === c)));
+  const fichiers = Object.values(garde).map((e) => e.fichier);
+  return { enregistrements: garde, sons: (s.sons ?? []).filter((f) => fichiers.includes(f)) };
 }
 
 export default function HistoirePage({ univers, id }: { univers: string; id: string }) {
@@ -315,7 +361,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
   const [sd, setSd] = useState("");
   const [suivis, setSuivis] = useState<Record<string, string>>({});
   // Brouillon de l'idée et du plan (enregistré avant chaque travail du conteur)
-  const [idee, setIdee] = useState({ titre: "", idee: "", age: 6, nb_scenes: 8, fiches: [] as string[], mode: "simple" as Histoire["mode"], recits: 2, defi: [] as Defi[] });
+  const [idee, setIdee] = useState({ titre: "", idee: "", age: 6, nb_scenes: 8, fiches: [] as string[], mode: "simple" as Histoire["mode"], recits: 2, defi: [] as Defi[], dialogues: false });
   const [plan, setPlan] = useState<PlanScene[]>([]);
   const [annonce, setAnnonce] = useState("");
   const [description, setDescription] = useState("");
@@ -324,7 +370,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
 
   const appliquer = useCallback((n: Histoire) => {
     setH(n);
-    setIdee({ titre: n.titre, idee: n.idee, age: n.age || 6, nb_scenes: n.nb_scenes || 8, fiches: n.fiches || [], mode: n.mode || "simple", recits: n.recits ?? 2, defi: lireDefis(n.defi, n.nb_scenes || 3) });
+    setIdee({ titre: n.titre, idee: n.idee, age: n.age || 6, nb_scenes: n.nb_scenes || 8, fiches: n.fiches || [], mode: n.mode || "simple", recits: n.recits ?? 2, defi: lireDefis(n.defi, n.nb_scenes || 3), dialogues: !!n.dialogues });
     setPlan(avecCles(n.plan));
     setAnnonce(n.annonce);
     setDescription(n.description);
@@ -346,7 +392,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
   // une fiche et revenir sans rien retaper.
   useEffect(() => {
     if (!h || h.travail) return;
-    const avant = { titre: h.titre, idee: h.idee, age: h.age || 6, nb_scenes: h.nb_scenes || 8, fiches: h.fiches || [], mode: h.mode || "simple", recits: h.recits ?? 2, defi: lireDefis(h.defi, h.nb_scenes || 3) };
+    const avant = { titre: h.titre, idee: h.idee, age: h.age || 6, nb_scenes: h.nb_scenes || 8, fiches: h.fiches || [], mode: h.mode || "simple", recits: h.recits ?? 2, defi: lireDefis(h.defi, h.nb_scenes || 3), dialogues: !!h.dialogues };
     if (JSON.stringify(avant) === JSON.stringify(idee)) return;
     const t = window.setTimeout(() => {
       saveHistoire(h.id, idee).then((n) => setH((x) => (x && x.id === n.id ? { ...x, ...idee, updated: n.updated } : x))).catch(() => undefined);
@@ -479,6 +525,7 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
     go(`/u/${univers}/histoires`);
   };
 
+  const personnages = h.fiches.map((x) => fiches.find((f) => f.id === x)).filter((f): f is Fiche => f?.type === "personnage");
   const sansImage = scenes.filter((s) => !s.image && !s.image_job && s.prompt_en).length;
   const ecrites = scenes.filter((s) => s.texte.trim()).length;
   const aEcrire = inter ? plan.filter((p) => p.kind !== "aiguillage").length : plan.length;
@@ -562,6 +609,12 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
             </div>
           )}
         </div>
+        <label className="flex items-start gap-2 rounded-lg border border-input p-2 text-sm">
+          <input type="checkbox" checked={idee.dialogues} disabled={occupe} onChange={(e) => setIdee({ ...idee, dialogues: e.target.checked })} className="mt-0.5 h-4 w-4 accent-primary" />
+          <span><b>Avec des dialogues</b><span className="block text-xs text-muted-foreground">
+            Les personnages choisis plus bas parlent, chacun avec sa voix (réglée dans sa fiche), et le conteur raconte le reste. Vaut pour les
+            scènes écrites ensuite : une scène déjà écrite change avec « Réécrire ».</span></span>
+        </label>
         <div className="space-y-1">
           <Label>Qui et où ? (touche pour choisir)</Label>
           <ChoixFiches fiches={fiches} choisies={idee.fiches} onChange={(ids) => setIdee({ ...idee, fiches: ids })} disabled={occupe} />
@@ -578,7 +631,10 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
       {(plan.length > 0 || h.plan) && (
         <Section n={2} titre="Le plan">
           <div className="space-y-1"><Label htmlFor="h-t2">Titre</Label><Input id="h-t2" value={idee.titre} onChange={(e) => setIdee({ ...idee, titre: e.target.value })} /></div>
-          <div className="space-y-1"><Label htmlFor="h-ann">Annonce (lue au début)</Label><Input id="h-ann" value={annonce} onChange={(e) => setAnnonce(e.target.value)} /></div>
+          <div className="space-y-1"><Label htmlFor="h-ann">Annonce (lue au début)</Label><Input id="h-ann" value={annonce} onChange={(e) => setAnnonce(e.target.value)} />
+            <Enregistreur quoi="annonce" texte={annonce} disabled={occupe || annonce !== h.annonce} url={h.annonce_son ? urlSon(h, h.annonce_son) : ""}
+              actuel={h.annonce_son ? { fichier: h.annonce_son, texte: h.annonce_lue ?? "" } : undefined}
+              onSon={async (son) => { const n = await enregistrerAnnonce(h, son, annonce); setH((x) => (x ? { ...x, annonce_son: n.annonce_son, annonce_lue: n.annonce_lue } : x)); }} /></div>
           <div className="space-y-1"><Label htmlFor="h-desc">Présentation (pour le store)</Label>
             <textarea id="h-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className={zone} /></div>
           {inter && !!plan[0]?.arc?.length && (
@@ -614,7 +670,9 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
             {scenes.map((s, i) => (
               <SceneCard key={s.id} s={s} n={i + 1} total={scenes.length} kind={inter ? plan[s.ordre - 1]?.kind : undefined} fiches={fiches} u={u} occupe={occupe} suivi={suivis[s.id] || ""}
                 candidats={[...s.fiches, ...h.fiches.filter((x) => !s.fiches.includes(x))].map((id) => fiches.find((f) => f.id === id)).filter((f): f is Fiche => !!f && !!f.image && !(f.type === "objet" && usageObjet(f) === "jauge"))}
-                onSave={async (sc, data) => { const m = await saveScene(sc.id, data); setScenes((l) => l.map((x) => (x.id === m.id ? m : x))); }}
+                personnages={[...personnages, ...fiches.filter((f) => f.type === "personnage" && !personnages.includes(f) && s.repliques?.some((x) => x.qui === f.id))]}
+                onSon={async (sc, cle, son, texte) => { const m = await enregistrerSon(sc, cle, son, texte); setScenes((l) => l.map((x) => (x.id === m.id ? m : x))); }}
+                onSave={async (sc, data) => { const m = await saveScene(sc.id, { ...data, ...sonsRestants(sc, data.repliques) }); setScenes((l) => l.map((x) => (x.id === m.id ? m : x))); }}
                 onIllustrer={illustrer} onAnnuler={annulerScene}
                 onReecrire={(sc, consigne) => lancer("ecrire", {}, { cle: cleScene(sc), consigne })} />
             ))}
@@ -661,11 +719,11 @@ export default function HistoirePage({ univers, id }: { univers: string; id: str
                 onSave={(v) => enregistrer({ consigne_titre: v })} />
             </>
           )}
-          <ChoixVoix h={h} disabled={occupe} onSave={(d) => saveHistoire(h.id, d).then((n) => setH((x) => (x && x.id === n.id ? { ...x, ...d, updated: n.updated } : x))).catch((e) => setErr(messageErreur(e)))} />
+          <ChoixVoix h={h} personnages={personnages} univers={univers} disabled={occupe} onSave={(d) => saveHistoire(h.id, d).then((n) => setH((x) => (x && x.id === n.id ? { ...x, ...d, updated: n.updated } : x))).catch((e) => setErr(messageErreur(e)))} />
           <Button className="w-full" size="lg" disabled={occupe || ecrites < scenes.length} onClick={() => lancer("pack", {})}>
             <Package className="h-5 w-5" />{h.pack ? "Refaire le pack" : "Fabriquer le pack Telmi"}
           </Button>
-          <p className="text-xs text-muted-foreground">Voix lues par Piper, images réduites en 640×480. Compte environ 5 s par scène.</p>
+          <p className="text-xs text-muted-foreground">Voix lues par Piper (sauf celles que tu as enregistrées), images réduites en 640×480. Compte environ 5 s par scène.</p>
           {h.pack && (
             <a href={fileUrl(h, "pack")} download className="flex h-10 items-center justify-center gap-2 rounded-lg border border-input bg-card text-sm font-semibold">
               <Download className="h-4 w-4" />Télécharger le pack (à glisser dans Telmi Sync)

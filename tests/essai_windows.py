@@ -27,6 +27,9 @@ for moteur in ("texte", "images"):
 piper_local.dire("Bonjour, je suis la voix de l'Atelier.", "fr_FR-siwis-medium", 1.0, tmp / "voix.wav")
 print("voix :", (tmp / "voix.wav").stat().st_size, "octets")
 assert (tmp / "voix.wav").stat().st_size > 30_000
+for nom in ("fr_FR-upmc-medium#jessica", "fr_FR-upmc-medium#pierre", "fr_FR-mls-medium#12", "fr_FR-tom-medium"):  # voix proposées pour les personnages
+    piper_local.dire("Qui est là ?", nom, 1.0, tmp / "voix.wav")
+    print("voix :", nom, (tmp / "voix.wav").stat().st_size, "octets")
 
 
 def programmes():

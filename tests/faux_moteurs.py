@@ -38,6 +38,8 @@ def selon_schema(s: dict, nom: str = "", ids: list | None = None):
         if nom == "noeuds":
             return [{**selon_schema(s["items"]), "id": i} for i in ids or []]
         return [selon_schema(s["items"], nom) for _ in range(max(3, s.get("minItems", 0)))]
+    if "enum" in s:
+        return s["enum"][next(numero) % len(s["enum"])]
     return "Ardoise" if nom == "fiches" else f"Ardoise avance ({nom or 'texte'} {next(numero)})."
 
 
@@ -63,6 +65,7 @@ class Faux(BaseHTTPRequestHandler):
             recu["images"].append(d)
             return self.rendre({"id": str(len(recu["images"]) - 1)}, 202)
         if self.path == "/v1/audio/speech":
+            recu["voix"].append((d["voice"], d["input"], round(d["speed"], 2)))
             return self.rendre(wav(), ctype="audio/wav")
         demande = d["messages"][-1]["content"]
         if "response_format" in d:
