@@ -3,6 +3,7 @@
 Télécharge environ 10 Go dans DOSSIER, écrit une petite histoire, dessine une image, fabrique le pack avec la voix.
 Les résultats sont copiés dans DOSSIER/resultats pour être relus par un humain.
 """
+import base64
 import json
 import os
 import subprocess
@@ -84,6 +85,8 @@ try:
             raise SystemExit(f"{modele} : {t['erreur']}")
     r = appel("POST", "/llm/v1/chat/completions", {"max_tokens": 120, "messages": [{"role": "user", "content": "Raconte en deux phrases un petit dragon qui trouve une lanterne."}]})
     dire("texte :", r["choices"][0]["message"]["content"], r.get("timings", {}).get("predicted_per_second"), "jetons/s")
+    if "thinking" in r["choices"][0]["message"]["content"].lower():
+        raise SystemExit("le modèle a mis ses réflexions dans la réponse")
     creer = lambda coll, **c: appel("POST", f"/api/collections/{coll}/records", c)  # noqa: E731
     u = creer("hist_univers", proprietaire=moi, nom="L'île aux dragons", slug="ile", heros="Ardoise", public="6 ans", description="Une île où vivent de petits dragons.")
     f = creer("hist_fiches", proprietaire=moi, univers=u["id"], type="personnage", nom="Ardoise", role="héros", fiche_fr="Petit dragon bleu ardoise, curieux, grands yeux dorés.")
@@ -94,10 +97,13 @@ try:
     scenes = appel("GET", "/api/collections/hist_scenes/records?sort=ordre")["items"]
     (sortie / "histoire.json").write_text(json.dumps({"plan": h["plan"], "scenes": scenes}, ensure_ascii=False, indent=1), encoding="utf-8")
     for s in scenes:
-        dire("scène :", s.get("texte", "")[:300])
+        dire("scène :", s.get("titre"), "|", s.get("texte", "").replace("\n", " "), "| image :", s.get("prompt_en"))
     h = travail("pack", h["id"], 15)
     (sortie / "pack.zip").write_bytes(appel("GET", f"/api/files/hist_histoires/{h['id']}/{h['pack']}", brut=True))
     dessiner("dragon.png", "Children's book illustration, watercolor. A small slate-blue dragon holding a glowing lantern in a night forest.", 60)
+    # aussi dans le journal, pour qui ne peut pas ouvrir les fichiers joints
+    petite = subprocess.run(["ffmpeg", "-v", "error", "-i", str(sortie / "dragon.png"), "-q:v", "6", "-f", "mjpeg", "-"], capture_output=True, check=True).stdout
+    print("IMAGE_JPEG_BASE64", base64.b64encode(petite).decode(), flush=True)
     dire("TOUT EST PASSÉ")
 finally:
     atelier.terminate()

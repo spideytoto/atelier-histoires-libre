@@ -461,8 +461,9 @@ class Moteurs:
         f = {r: str(self.chemin(m, r)) for r in m["fichiers"]}
         options = shlex.split(self.reglages[f"{moteur}_options"])
         if moteur == "texte":
+            # --reasoning off : sans ça, le modèle réfléchit à voix haute dans sa réponse (vu avec Gemma 4 E4B)
             # la répartition entre carte graphique et mémoire est calculée par llama.cpp (--fit)
-            return [*self.programme(moteur), "-m", f["modele"], "-c", "8192", "-np", "1", "--reasoning-budget", "0",
+            return [*self.programme(moteur), "-m", f["modele"], "-c", "8192", "-np", "1", "--reasoning", "off",
                     "--host", "127.0.0.1", "--port", str(port), *options]
         return [*self.programme(moteur), "--diffusion-model", f["modele"], "--llm", f["lecteur"], "--vae", f["decodeur"],
                 "--offload-to-cpu", "--listen-ip", "127.0.0.1", "--listen-port", str(port), *options]
