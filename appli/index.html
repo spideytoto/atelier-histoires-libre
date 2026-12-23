@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Atelier d'histoires</title>
+    <meta name="description" content="Histoires illustrées pour la conteuse Telmi" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#d97706" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Histoires" />
+    <script>
+    /* Thème Auto / Clair / Sombre, appliqué avant le rendu. Défaut : auto. */
+    (function () {
+      var KEY = 'histoires-theme-mode', NEXT = { auto: 'light', light: 'dark', dark: 'auto' };
+      var root = document.documentElement;
+      var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+      var mode = 'auto';
+      try { mode = localStorage.getItem(KEY) || 'auto'; } catch (e) {}
+      if (!NEXT[mode]) mode = 'auto';
+      function resolved() { return mode === 'auto' ? (media && media.matches ? 'dark' : 'light') : mode; }
+      function apply() {
+        var t = resolved();
+        root.setAttribute('data-theme', t);
+        root.classList.toggle('dark', t === 'dark');
+        root.style.colorScheme = t;
+        document.dispatchEvent(new CustomEvent('themechange'));
+      }
+      window.appTheme = {
+        get mode() { return mode; },
+        get theme() { return resolved(); },
+        set: function (m) { mode = NEXT[m] ? m : 'auto'; try { localStorage.setItem(KEY, mode); } catch (e) {} apply(); },
+        cycle: function () { this.set(NEXT[mode]); return mode; }
+      };
+      if (media) media.addEventListener('change', function () { if (mode === 'auto') apply(); });
+      apply();
+    })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+node_modules
+dist
+donnees
+__pycache__/
+*.log
+.env
+reglages.json

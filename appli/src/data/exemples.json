@@ -1,0 +1,128 @@
+[
+ {
+  "slug": "ile-aux-dragons",
+  "nom": "L'île aux dragons",
+  "heros": "Ardoise",
+  "public": "6 ans",
+  "style_image": "film d'animation 3D, lumière dorée",
+  "description": "Aventures douces sur une île où chaque dragon garde un secret.",
+  "style_en": "3D animated feature film style, warm golden light, soft depth of field, detailed textures, child-friendly",
+  "fiches": [
+   {
+    "type": "personnage",
+    "slug": "ardoise",
+    "nom": "Ardoise",
+    "role": "héros, petit dragon des brumes",
+    "fiche_fr": "petit dragon de la taille d'un chat, écailles lisses gris-bleu, grandes oreilles, yeux ambrés très ronds, ailes orange, bout de la queue orange.",
+    "prompt_en": "a small slate-blue dragon the size of a cat, smooth scales, big ears, very round amber eyes, orange membranous wings, and an orange tail tip"
+   },
+   {
+    "type": "personnage",
+    "slug": "ancienne",
+    "nom": "L'Ancienne",
+    "role": "la plus vieille dragonne de l'île",
+    "fiche_fr": "dragonne immense comme une colline, écailles vert mousse parsemées de lichen, cornes pâles comme du cristal, yeux dorés calmes, longues ailes en forme de feuilles, visage doux et sage.",
+    "prompt_en": "an enormous ancient dragoness the size of a hill, moss-green scales dotted with lichen, pale crystal-like horns, calm glowing golden eyes, wide leaf-shaped wing membranes, and a long gentle wise face with a few age wrinkles"
+   },
+   {
+    "type": "personnage",
+    "slug": "brumaire",
+    "nom": "Brumaire",
+    "role": "grand dragon des tempêtes",
+    "fiche_fr": "grand dragon des tempêtes, de la taille d'une maison, écailles bleu nuit à reflets verts, crête de nageoires dorées, grands yeux ambrés, regard doux et sage, queue puissante terminée en feuille dorée.",
+    "prompt_en": "a huge storm dragon the size of a house, midnight-blue scales with green reflections, a crest of golden fins, two huge midnight-blue membranous wings, big amber eyes, a gentle wise gaze, and a powerful tail ending in a golden leaf shape"
+   },
+   {
+    "type": "personnage",
+    "slug": "dragon-de-cendre",
+    "nom": "Le dragon de cendre",
+    "role": "grand dragon bougon des falaises",
+    "fiche_fr": "dragon de la taille d'un cheval, écailles gris charbon aux fissures orange braise, petites cornes, regard bougon mais pas méchant, souffle de fumée.",
+    "prompt_en": "a grumpy but not mean dragon the size of a horse, charcoal-grey scales with glowing ember-orange cracks, short horns, two broad charcoal-grey membranous wings, a stern look, and small wisps of smoke from its nostrils"
+   },
+   {
+    "type": "personnage",
+    "slug": "dragon-des-fougeres",
+    "nom": "Le dragon des fougères",
+    "role": "petit dragon timide de la forêt",
+    "fiche_fr": "dragon de la taille d'un faon, écailles vert fougère, crête en forme de feuille de fougère, grands yeux noisette timides, pattes fines.",
+    "prompt_en": "a shy dragon the size of a fawn, fern-green scales, a crest shaped like a fern leaf, two small leaf-green membranous wings folded on its back, big timid hazel eyes, and slender legs"
+   },
+   {
+    "type": "personnage",
+    "slug": "dragon-du-lac",
+    "nom": "Le dragon du lac",
+    "role": "dragon joueur du lac chaud",
+    "fiche_fr": "long dragon au corps de loutre, écailles turquoise luisantes, nageoires palmées, yeux rieurs, vapeur qui s'échappe de son dos.",
+    "prompt_en": "a playful long dragon with a long low otter-like body on four short webbed legs, two small turquoise membranous wings, glossy turquoise scales, webbed fins, laughing eyes, and light steam rising from its back"
+   },
+   {
+    "type": "lieu",
+    "slug": "ile-aux-dragons",
+    "nom": "L'île aux dragons",
+    "role": "",
+    "fiche_fr": "côte sauvage, plage de sable noir, forêt de fougères géantes, falaises fumantes, haute montagne au loin.",
+    "prompt_en": "a wild island coast with a black sand beach, a forest of giant ferns behind it, tall smoking cliffs, drifting mist, and a high mountain in the distance, richly detailed environment"
+   },
+   {
+    "type": "lieu",
+    "slug": "foret-fougeres",
+    "nom": "La forêt de fougères",
+    "role": "",
+    "fiche_fr": "forêt de fougères géantes, rayons de lumière verte, rochers moussus, champignons lumineux.",
+    "prompt_en": "a lush forest of giant ferns with beams of soft green light, mossy rocks and gently glowing mushrooms, richly detailed environment"
+   },
+   {
+    "type": "lieu",
+    "slug": "falaises-cendre",
+    "nom": "Les falaises de cendre",
+    "role": "",
+    "fiche_fr": "falaises gris sombre aux fissures rougeoyantes, cendre qui flotte, coucher de soleil rouge-orange.",
+    "prompt_en": "dark ash-grey cliffs with warm ember glow in the cracks, soft ash drifting in the air, a red-orange sunset sky, richly detailed environment"
+   },
+   {
+    "type": "lieu",
+    "slug": "lac-chaud",
+    "nom": "Le lac chaud",
+    "role": "",
+    "fiche_fr": "lac turquoise fumant entouré de roches pâles et de fougères, brume douce.",
+    "prompt_en": "a steaming turquoise hot lake surrounded by pale rocks and ferns, soft mist rising from the water, richly detailed environment"
+   },
+   {
+    "type": "lieu",
+    "slug": "sommet",
+    "nom": "Le sommet de l'île",
+    "role": "",
+    "fiche_fr": "plateau moussu au sommet de la montagne, cercle de pierres dressées, immense grotte, lumière dorée.",
+    "prompt_en": "a wide mossy mountain plateau with a ring of standing stones and a huge cave mouth, warm golden light, drifting clouds below, richly detailed environment"
+   },
+   {
+    "type": "objet",
+    "slug": "feuille-luisante",
+    "nom": "Feuille luisante",
+    "role": "éclaire dans le noir",
+    "fiche_fr": "grande feuille verte bordée d'or, qui brille doucement.",
+    "prompt_en": "a large glowing green leaf edged with gold",
+    "usage": "objet"
+   },
+   {
+    "type": "objet",
+    "slug": "poisson-de-bois",
+    "nom": "Poisson de bois",
+    "role": "attire les dragons du lac",
+    "fiche_fr": "petit poisson sculpté dans un bois clair, poli par les années.",
+    "prompt_en": "a small carved wooden fish, pale polished wood",
+    "usage": "objet"
+   },
+   {
+    "type": "objet",
+    "slug": "courage",
+    "nom": "Courage",
+    "role": "jauge de courage",
+    "fiche_fr": "emblème : une tête de dragon bleu nuit à cornes dorées.",
+    "prompt_en": "an emblem of a midnight-blue dragon head with golden horns",
+    "usage": "jauge"
+   }
+  ]
+ }
+]
