@@ -4,7 +4,7 @@ Crée chez toi des **histoires illustrées et racontées à voix haute** pour la
 
 Tout est fait par des modèles d'IA **installés sur ton ordinateur** : le texte, les images et la voix. Pas d'abonnement, pas de compte en ligne, et tes histoires restent chez toi.
 
-> **Projet jeune.** Tout est essayé automatiquement à chaque changement, mais l'installation toute faite n'a pas encore été essayée sur beaucoup d'ordinateurs. Un souci ? [Raconte-le ici](https://github.com/spideytoto/atelier-histoires-libre/issues).
+> **Version d'essai.** Tout est essayé automatiquement à chaque changement, mais **pas encore avec une vraie carte graphique** : tu fais partie des premiers. Que ça marche ou non, [raconte-le ici](https://github.com/spideytoto/atelier-histoires-libre/issues/new?template=anomalie.yml), avec ta carte et les modèles choisis.
 
 ## Ce qu'on peut faire
 
