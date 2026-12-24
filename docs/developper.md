@@ -45,8 +45,10 @@ Sur GitHub (onglet Actions) :
 
 ## Publier une version
 
+Sur GitHub : [nouvelle version](https://github.com/spideytoto/atelier-histoires-libre/releases/new), une étiquette du type `v0.2.0`, puis « Publish release ». En ligne de commande :
+
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-GitHub crée alors la version avec l'installateur Windows, et publie l'image Docker.
+Dix minutes plus tard, l'installateur Windows, essayé, est ajouté à la version, et l'image Docker est publiée.
