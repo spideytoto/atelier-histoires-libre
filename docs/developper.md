@@ -11,7 +11,7 @@ conteur et file des dessins ── moteurs.py (8104) ── llama-server ou sd-s
 ```
 
 - `atelier.py` télécharge PocketBase (version fixée, empreinte vérifiée), lance les programmes, sert l'interface et relaie. Les journaux sont dans `donnees/journaux/`.
-- `moteurs.py` tient le catalogue des modèles, les télécharge (reprise, empreinte vérifiée) et démarre le bon moteur quand on en a besoin. Pour changer de version de moteur : `LLAMA`, `SD` et les empreintes de `PROGRAMMES`.
+- `moteurs.py` tient le catalogue des modèles, les télécharge (reprise, empreinte vérifiée) et démarre le bon moteur quand on en a besoin. Pour changer de version de moteur : `LLAMA`, `SD` et les empreintes de `PROGRAMMES`. Sur Mac, le moteur d'images est compilé par nous (`installateur/mac/compiler-images.sh`) : la version officielle n'utilise pas la puce graphique.
 - `base/pb_migrations` crée les collections. **Pour ajouter un champ : une nouvelle migration**, jamais une modification de l'ancienne.
 - `base/pb_hooks` : comptes et connexion par PIN.
 - `conteur/interactif.py` construit la structure des histoires à choix ; le modèle n'écrit que les textes. `conteur/telmi.py` vérifie l'histoire et produit le format Telmi.
@@ -40,7 +40,7 @@ python outils/controle_prive.py          # aucun e-mail, adresse de maison ou je
 
 Sur GitHub (onglet Actions) :
 
-- à chaque changement : essai complet sous Linux et Windows, fabrication puis installation de l'installateur Windows, image Docker ;
+- à chaque changement : essai complet sous Linux et Windows, fabrication puis installation des versions Windows et Mac, image Docker ;
 - à la demande, « Essai avec de vrais modèles » : télécharge un petit modèle de texte et un d'images, écrit une histoire, dessine et fabrique le pack. Le résultat est à relire par un humain.
 
 ## Publier une version
@@ -51,4 +51,4 @@ Sur GitHub : [nouvelle version](https://github.com/spideytoto/atelier-histoires-
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Dix minutes plus tard, l'installateur Windows, essayé, est ajouté à la version, et l'image Docker est publiée.
+Vingt minutes plus tard, les installateurs Windows et Mac, essayés, sont ajoutés à la version, et l'image Docker est publiée.

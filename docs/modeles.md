@@ -40,6 +40,8 @@ Famille [FLUX.2 klein](https://bfl.ai/blog/flux2-klein-towards-interactive-visua
 
 Le 9B a servi à mettre au point l'Atelier, avec une carte AMD de 16 Go. Sa licence non commerciale convient aux histoires de la maison ; si tu veux **vendre** quelque chose, prends le 4B.
 
+**Sur Mac**, la mémoire est commune : le conseil en tient compte, voir [docs/mac.md](mac.md).
+
 Sans carte graphique, compte sur tes propres dessins : le calcul serait beaucoup trop long.
 
 ## Un moteur à la fois

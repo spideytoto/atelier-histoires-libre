@@ -1,7 +1,7 @@
 """Les moteurs de texte et d'images : téléchargement, choix des modèles, démarrage à la demande.
 
 - Les programmes (llama.cpp et stable-diffusion.cpp, versions Vulkan : NVIDIA, AMD et Intel) viennent de leurs
-  pages officielles, en version fixée et vérifiée.
+  pages officielles, en version fixée et vérifiée. Sur Mac, stable-diffusion.cpp est livré avec l'Atelier.
 - Les modèles viennent de Hugging Face, seulement quand la personne le demande, et sont vérifiés à l'arrivée.
 - Un seul moteur occupe la machine à la fois : le texte et les images passent chacun leur tour.
   Un moteur qui ne sert plus est arrêté, pour rendre la mémoire à l'ordinateur.
@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SOURCE = os.environ.get("ATELIER_SOURCE_MODELES", "https://huggingface.co").rstrip("/")
+FOURNIS = Path(__file__).resolve().parent / "programmes"  # livrés avec l'Atelier (Mac : installateur/mac/construire.sh)
 GH = "https://github.com"
 LLAMA, SD = "b13664", "master-1288-addada6"
 _llama = f"{GH}/ggml-org/llama.cpp/releases/download/{LLAMA}/llama-{LLAMA}-bin-"
@@ -39,6 +40,7 @@ _sd = f"{GH}/leejet/stable-diffusion.cpp/releases/download/{SD}/sd-master-{SD.rs
 PROGRAMMES = {
     ("windows_amd64", "texte"): (_llama + "win-vulkan-x64.zip", "83411742c3a376803548a5e9a1868547ec00e1e566f15cc00c8598d391da68a0", "llama-server.exe"),
     ("linux_amd64", "texte"): (_llama + "ubuntu-vulkan-x64.tar.gz", "8f30e21ca634fb99805ff9b98c9f11e7c4f6efdeb23b4053ae9ba40e80944519", "llama-server"),
+    ("darwin_arm64", "texte"): (_llama + "macos-arm64.tar.gz", "1a2025fc78a9ced4438f328ad8d2a63e48ab4b0c944201989a95bb2e70d79000", "llama-server"),
     ("windows_amd64", "images"): (_sd + "win-vulkan-x64.zip", "0dcd9653125f842912ee925caa1b2f483f1494934fcc5aff9709dcedc55032a0", "sd-server.exe"),
     ("linux_amd64", "images"): (_sd + "Linux-Ubuntu-24.04-x86_64-vulkan.zip", "c2eec01e4a797e1c1d07d6cf14f020d012c68f7ecfa1211835f2eb4050bae503", "sd-server"),
     ("windows_amd64", "ffmpeg"): (f"{GH}/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-essentials_build.zip",
@@ -118,17 +120,22 @@ def lire_cartes(sortie: str) -> list[dict]:
     """La liste donnée par « llama-server --list-devices » : « Vulkan0: NVIDIA … (6144 MiB, 5900 MiB free) »."""
     r = []
     for m in re.finditer(r"^\s*\w+\d+: (.+) \((\d+) MiB, \d+ MiB free\)\s*$", sortie, re.M):
-        r.append({"nom": m[1], "vram": round(int(m[2]) / 1024, 1), "integree": bool(INTEGREE.search(m[1]))})
+        r.append({"nom": m[1], "vram": round(int(m[2]) / 1024, 1), "integree": bool(INTEGREE.search(m[1])), "partagee": m[1].startswith("Apple ")})
     return r
 
 
 def conseiller(ram: float, cartes: list[dict]) -> dict:
     """Le modèle le plus exigeant que la machine devrait supporter, pour chaque moteur."""
     vram = max((c["vram"] for c in cartes if not c["integree"]), default=0)
-    machine = {"ram": ram, "vram": vram, "total": ram + vram}
+    partagee = any(c["partagee"] for c in cartes)
+    machine = {"ram": ram, "vram": vram, "total": ram if partagee else ram + vram}
     r = {"texte": "", "images": ""}
     for m in MODELES:
-        if not r[m["type"]] and all(machine[k] >= v for k, v in m["il_faut"].items()):
+        if partagee and m["type"] == "images":  # Mac : tout le modèle, plus 2 Go de travail, dans la part que macOS laisse aux images
+            convient = vram >= sum(f[2] for f in m["fichiers"].values()) + 2
+        else:
+            convient = all(machine[k] >= v for k, v in m["il_faut"].items())
+        if convient and not r[m["type"]]:
             r[m["type"]] = m["id"]
     return r
 
@@ -210,6 +217,8 @@ def telecharger(url: str, cible: Path, sha: str, avance=lambda n: None, arret: t
 
 def installer_programme(dossier: Path, systeme: str, moteur: str) -> Path:
     """Le programme demandé, téléchargé et vérifié au besoin."""
+    if moteur == "images" and (FOURNIS / "sd-server").is_file():
+        return FOURNIS / "sd-server"
     if (systeme, moteur) not in PROGRAMMES:
         raise Souci(f"Pas de moteur prêt à l'emploi pour ce système ({systeme}). Voir docs/reglages.md pour brancher le tien.")
     url, sha, nom = PROGRAMMES[systeme, moteur]
@@ -466,7 +475,8 @@ class Moteurs:
             return [*self.programme(moteur), "-m", f["modele"], "-c", "8192", "-np", "1", "--reasoning", "off",
                     "--host", "127.0.0.1", "--port", str(port), *options]
         return [*self.programme(moteur), "--diffusion-model", f["modele"], "--llm", f["lecteur"], "--vae", f["decodeur"],
-                "--offload-to-cpu", "--listen-ip", "127.0.0.1", "--listen-port", str(port), *options]
+                # Mac : une seule mémoire pour tout, ranger le modèle « à côté de la carte » l'occuperait deux fois
+                *([] if self.systeme.startswith("darwin") else ["--offload-to-cpu"]), "--listen-ip", "127.0.0.1", "--listen-port", str(port), *options]
 
     def _demarrer(self, moteur: str) -> None:
         """Verrou tenu : personne d'autre ne démarre de moteur pendant ce temps."""

@@ -143,7 +143,7 @@ export default function MoteursPage() {
       <Card className="space-y-1 p-4 text-sm">
         <h2 className="font-bold">Cet ordinateur</h2>
         <p>Mémoire : {virgule(e.machine.ram)} Go</p>
-        {e.machine.cartes.map((c, i) => <p key={i}>{c.nom} : {c.integree ? "puce intégrée, trop lente pour les images" : `${virgule(c.vram)} Go`}</p>)}
+        {e.machine.cartes.map((c, i) => <p key={i}>{c.nom} : {c.integree ? "puce intégrée, trop lente pour les images" : c.partagee ? `jusqu'à ${virgule(c.vram)} Go, pris sur la mémoire de l'ordinateur` : `${virgule(c.vram)} Go`}</p>)}
         {!e.machine.cartes.length && <p>{e.machine.erreur || "Aucune carte graphique utilisable trouvée."}</p>}
         <p>Place libre : {virgule(e.libre)} Go</p>
         <p className="break-all text-xs text-muted-foreground">Modèles rangés dans {e.dossier}</p>

@@ -7,3 +7,5 @@ __pycache__/
 reglages.json
 installateur/windows/paquet
 installateur/windows/sortie
+installateur/mac/paquet
+installateur/mac/sortie
