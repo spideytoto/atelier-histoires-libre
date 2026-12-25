@@ -1,0 +1,32 @@
+name: Mac
+on:
+  push:
+    branches: [mac]
+permissions:
+  contents: read
+jobs:
+  sonde:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize; which ffmpeg cmake ninja python3; python3 --version
+          curl -sLO https://github.com/ggml-org/llama.cpp/releases/download/b13664/llama-b13664-bin-macos-arm64.tar.gz
+          shasum -a 256 *.gz; mkdir l; tar xf *.gz -C l; find l -name 'llama-server*' | head
+          L=$(find l -name llama-server -type f | head -1); "$L" --list-devices || true; otool -l "$L" | grep -A4 LC_BUILD_VERSION || true
+      - run: |
+          curl -sLO https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1288-addada6/sd-master-addada6-bin-Darwin-macOS-26.7.3-arm64.zip
+          shasum -a 256 *.zip; mkdir s; unzip -q *.zip -d s; find s -type f | head -30; S=$(find s -name sd-server -type f | head -1); chmod +x "$S"
+          otool -L "$S"; otool -l "$S" | grep -A4 LC_BUILD_VERSION; find s -type f -exec sh -c 'strings "$1" | grep -ci "ggml_metal" | sed "s|^|$1 metal: |"' _ {} \;
+          "$S" --list-devices || true
+      - run: |
+          git clone -q --recursive https://github.com/leejet/stable-diffusion.cpp sd; cd sd; git checkout -q addada6; git submodule update -q --init --recursive
+          grep -n "option(" CMakeLists.txt; ls examples examples/server
+          MACOSX_DEPLOYMENT_TARGET=14.0 cmake -B b -DCMAKE_BUILD_TYPE=Release -DSD_METAL=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=OFF > /dev/null; time cmake --build b -j --target sd-server 2>&1 | tail -5
+          S=$(find b -name sd-server -type f); ls -lh "$S"; otool -L "$S"; otool -l "$S" | grep -A4 LC_BUILD_VERSION; "$S" --list-devices || true; "$S" --help | grep -i "device\|backend\|offload"
+      - run: |
+          curl -sI https://github.com/astral-sh/python-build-standalone/releases/latest | grep -i ^location
+          curl -s -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest | jq -r '.assets[]|select(.name|test("cpython-3.13.*aarch64-apple-darwin-install_only_stripped"))|[.name,.size,.digest]|@tsv'
