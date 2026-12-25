@@ -23,9 +23,13 @@ from pathlib import Path
 import faux_moteurs
 
 RACINE = Path(__file__).resolve().parent.parent
-# Pour essayer un Atelier installé (Windows) : ATELIER_INSTALLE=dossier d'installation
+sys.path.insert(0, str(RACINE))
+import moteurs  # noqa: E402
+
+# Pour essayer un Atelier installé (Windows, Mac) : ATELIER_INSTALLE=dossier d'installation
 INSTALLE = Path(os.environ["ATELIER_INSTALLE"]) if os.environ.get("ATELIER_INSTALLE") else None
-LANCER = [str(INSTALLE / "python" / "python.exe"), str(INSTALLE / "atelier.py")] if INSTALLE else [sys.executable, str(RACINE / "atelier.py")]
+PYTHON = "python/python.exe" if os.name == "nt" else "python/bin/python3"
+LANCER = [str(INSTALLE / PYTHON), str(INSTALLE / "atelier.py")] if INSTALLE else [sys.executable, str(RACINE / "atelier.py")]
 
 
 def port_libre() -> int:
@@ -39,6 +43,16 @@ def port_libre() -> int:
         except OSError:
             continue
     raise RuntimeError("aucun port libre")
+
+
+class Conseil(unittest.TestCase):
+    def test_mac(self):
+        """Sur Mac, la mémoire est commune : elle ne compte pas deux fois."""
+        for ram, part, texte, images in ((8, 5461, "gemma-e4b", ""), (16, 10922, "gemma-12b", "klein-4b-leger"),
+                                         (24, 16384, "gemma-26b-leger", "klein-9b-leger"), (32, 21845, "gemma-26b", "klein-9b")):
+            cartes = moteurs.lire_cartes(f"Available devices:\n  MTL0: Apple M2 ({part} MiB, {part} MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n")
+            self.assertEqual(len(cartes), 1)
+            self.assertEqual(moteurs.conseiller(ram, cartes), {"texte": texte, "images": images}, ram)
 
 
 class Essai(unittest.TestCase):

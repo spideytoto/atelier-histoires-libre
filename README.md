@@ -16,7 +16,7 @@ Tout est fait par des modèles d'IA **installés sur ton ordinateur** : le texte
 
 ## Quel ordinateur ?
 
-Windows 10 ou 11, ou Linux, avec un processeur de PC courant (64 bits).
+Windows 10 ou 11, ou Linux, avec un processeur de PC courant (64 bits). Ou un **Mac à puce Apple** (M1 et suivants), avec macOS 14 ou plus récent : 16 Go de mémoire pour commencer, 32 Go pour être à l'aise. [Le détail pour Mac](docs/mac.md).
 
 | | Pour commencer | Confortable |
 |---|---|---|
@@ -37,6 +37,16 @@ Sans carte graphique, l'Atelier écrit quand même, et tu importes tes propres d
 3. Choisis où ranger les modèles (un disque avec de la place), puis ouvre l'Atelier.
 
 Au premier démarrage, il télécharge ses outils (environ 150 Mo), puis ton navigateur s'ouvre. Une fenêtre noire reste ouverte : c'est l'Atelier. **La fermer l'arrête.**
+
+### Mac
+
+Ouvre l'application **Terminal**, colle cette ligne et appuie sur Entrée :
+
+```bash
+curl -fsSL https://github.com/spideytoto/atelier-histoires-libre/releases/latest/download/installer-mac.sh | bash
+```
+
+L'Atelier apparaît dans tes Applications et s'ouvre. Une fenêtre de Terminal reste ouverte : c'est lui. **La fermer l'arrête.** [Autre disque, mise à jour, désinstallation](docs/mac.md).
 
 ### Linux et serveurs maison
 
@@ -62,7 +72,7 @@ La voix se télécharge toute seule au premier pack.
 
 ## Tes données
 
-Tout est dans un seul dossier : `donnees/`, ou celui choisi à l'installation sous Windows (au départ `%LOCALAPPDATA%\AtelierHistoires`). **Pour sauvegarder, arrête l'Atelier et copie ce dossier** ; `modeles` et `moteurs` peuvent être laissés de côté, ils se retéléchargent.
+Tout est dans un seul dossier : `donnees/`, ou celui choisi à l'installation sous Windows (au départ `%LOCALAPPDATA%\AtelierHistoires`), ou `~/Library/Application Support/AtelierHistoires/donnees` sur Mac. **Pour sauvegarder, arrête l'Atelier et copie ce dossier** ; `modeles` et `moteurs` peuvent être laissés de côté, ils se retéléchargent.
 
 L'Atelier ne répond qu'à ton ordinateur. Pour l'ouvrir au téléphone de la maison : [docs/reglages.md](docs/reglages.md).
 
@@ -73,6 +83,7 @@ Les modèles se trompent, et rien ne filtre ce qu'ils écrivent ou dessinent. **
 ## Documentation
 
 - [Choisir ses modèles](docs/modeles.md)
+- [Installer sur Mac](docs/mac.md)
 - [Installer avec Docker](docs/docker.md)
 - [Réglages](docs/reglages.md)
 - [Publier ses histoires dans un store Telmi](docs/store.md)

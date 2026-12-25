@@ -1,0 +1,65 @@
+name: Installateur Mac
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  installateur:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: appli/package-lock.json }
+      - run: npm ci && npm run build
+        working-directory: appli
+      - name: Version du moteur d'images
+        id: sd
+        run: sed -n 's/^LLAMA, SD = .*-\([0-9a-f]*\)"$/version=\1/p' moteurs.py >> "$GITHUB_OUTPUT"
+      - name: Moteur d'images déjà compilé
+        id: garde
+        uses: actions/cache/restore@v4
+        with: { path: moteur-images, key: "sd-mac-${{ steps.sd.outputs.version }}-${{ hashFiles('installateur/mac/compiler-images.sh') }}" }
+      - name: Compiler le moteur d'images (accélération graphique Apple)
+        if: steps.garde.outputs.cache-hit != 'true'
+        run: mkdir -p moteur-images && installateur/mac/compiler-images.sh moteur-images/sd-server
+      - name: Garder le moteur pour la prochaine fois
+        if: steps.garde.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: moteur-images, key: "${{ steps.garde.outputs.cache-primary-key }}" }
+      - name: Fabriquer
+        run: |
+          v=0.0.0; [[ "$GITHUB_REF" != refs/tags/v* ]] || v="${GITHUB_REF_NAME#v}"
+          installateur/mac/construire.sh "$v" moteur-images/sd-server
+      - uses: actions/upload-artifact@v4
+        with: { name: Atelier-histoires-mac, path: installateur/mac/sortie/*, compression-level: 0, retention-days: 14 }
+      - name: Installer comme chez quelqu'un, puis mettre à jour
+        run: |
+          export ATELIER_ARCHIVE="file://$PWD/installateur/mac/sortie/Atelier-histoires-mac.tar.gz" SANS_OUVRIR=1
+          DONNEES="$HOME/mes histoires" bash < installateur/mac/sortie/installer-mac.sh
+          bash < installateur/mac/sortie/installer-mac.sh
+          test "$(cat "$HOME/Library/Application Support/AtelierHistoires/dossier-donnees.txt")" = "$HOME/mes histoires"
+          echo "ATELIER_INSTALLE=$HOME/Library/Application Support/AtelierHistoires/programme" >> "$GITHUB_ENV"
+      - name: Essai complet sur l'Atelier installé (faux moteurs)
+        run: PATH="$ATELIER_INSTALLE/programmes:$PATH" "$ATELIER_INSTALLE/python/bin/python3" -m unittest discover tests -v
+      - name: Vrais moteurs, vraie voix, icône, et rien qui reste en marche après la fermeture
+        run: '"$ATELIER_INSTALLE/python/bin/python3" tests/essai_mac.py'
+  publier:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: installateur
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Atelier-histoires-mac }
+      - name: Ajouter la version Mac (créée ici si seule l'étiquette existe)
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" Atelier-histoires-mac.tar.gz installer-mac.sh --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

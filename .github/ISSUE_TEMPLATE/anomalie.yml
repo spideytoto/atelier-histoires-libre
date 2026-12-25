@@ -12,14 +12,14 @@ body:
     id: installation
     attributes:
       label: Comment l'Atelier est-il installé ?
-      options: [Installateur Windows, Docker, Linux sans Docker]
+      options: [Installateur Windows, Mac, Docker, Linux sans Docker]
     validations: { required: true }
   - type: input
     id: machine
     attributes:
       label: Ton ordinateur
       description: Recopie la mémoire et la carte graphique affichées sur la page Moteurs.
-      placeholder: 32 Go de mémoire, NVIDIA RTX 3060 12 Go
+      placeholder: 32 Go de mémoire, NVIDIA RTX 3060 12 Go (ou : MacBook Air M2, 16 Go)
   - type: input
     id: modeles
     attributes:
@@ -29,5 +29,5 @@ body:
     id: journal
     attributes:
       label: Journal (si tu peux)
-      description: "Les fichiers sont dans le sous-dossier « journaux » de tes données (sous Windows : %LOCALAPPDATA%\\AtelierHistoires\\journaux). Colle la fin du fichier concerné, après avoir retiré ce que tu veux garder pour toi : cette page est publique."
+      description: "Les fichiers sont dans le sous-dossier « journaux » de tes données (sous Windows : %LOCALAPPDATA%\\AtelierHistoires\\journaux ; sur Mac : ~/Library/Application Support/AtelierHistoires/donnees/journaux). Colle la fin du fichier concerné, après avoir retiré ce que tu veux garder pour toi : cette page est publique."
       render: text

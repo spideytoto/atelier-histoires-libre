@@ -402,6 +402,8 @@ def ouvrir(args: argparse.Namespace) -> None:
         r["images_moteur"] = "sdcpp"
     images = r["images_url"].rstrip("/") or f"http://127.0.0.1:{p_moteurs}/images"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    if hasattr(signal, "SIGHUP"):  # la fenêtre du Terminal est fermée (Mac, Linux)
+        signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     try:
         exe = pocketbase(donnees)
         base = RACINE / "base"

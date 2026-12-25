@@ -5,7 +5,7 @@ export type TypeMoteur = "texte" | "images";
 export interface Modele { id: string; type: TypeMoteur; nom: string; avis: string; licence: string; accepter?: string; present: boolean; taille: number }
 export interface Travail { id: string; nom: string; etat: "cours" | "fini" | "erreur" | "arrete"; fait: number; total: number; erreur: string; debut: number }
 export interface EtatMoteurs {
-  machine: { ram: number; cartes: { nom: string; vram: number; integree: boolean }[]; conseil: Record<TypeMoteur, string>; erreur: string };
+  machine: { ram: number; cartes: { nom: string; vram: number; integree: boolean; partagee: boolean }[]; conseil: Record<TypeMoteur, string>; erreur: string };
   libre: number;
   dossier: string;
   /** Adresse d'un moteur géré ailleurs (reglages.json), vide sinon. */

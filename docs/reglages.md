@@ -1,6 +1,6 @@
 # Réglages
 
-La plupart des gens n'ont rien à changer. Les réglages sont dans `reglages.json`, dans le dossier des données (`donnees/`, ou `%LOCALAPPDATA%\AtelierHistoires` sous Windows), créé au premier lancement. Arrête l'Atelier, modifie le fichier, relance.
+La plupart des gens n'ont rien à changer. Les réglages sont dans `reglages.json`, dans le dossier des données (`donnees/`, `%LOCALAPPDATA%\AtelierHistoires` sous Windows, `~/Library/Application Support/AtelierHistoires/donnees` sur Mac), créé au premier lancement. Arrête l'Atelier, modifie le fichier, relance.
 
 | Réglage | Par défaut | Rôle |
 |---|---|---|
