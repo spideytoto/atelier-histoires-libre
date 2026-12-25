@@ -25,8 +25,8 @@ principal() {
   if pgrep -f "$BASE/programme/atelier.py" >/dev/null; then stop "L'Atelier est ouvert : ferme sa fenêtre, puis recommence."; fi
 
   TRAVAIL="$(mktemp -d "$BASE/installation.XXXXXX")"
-  trap 'rm -rf "$TRAVAIL"' EXIT
-  echo "Téléchargement de l'Atelier d'histoires $VERSION…"
+  trap 'code=$?; rm -rf "$TRAVAIL"; exit $code' EXIT
+  echo "Téléchargement de l'Atelier d'histoires ${VERSION}…"
   curl -fL --progress-bar --retry 3 "${ATELIER_ARCHIVE:-$ADRESSE}" -o "$TRAVAIL/atelier.tar.gz" || stop "Téléchargement impossible. Vérifie la connexion Internet et recommence."
   echo "$EMPREINTE  $TRAVAIL/atelier.tar.gz" | shasum -a 256 -c - >/dev/null 2>&1 || stop "Le fichier reçu n'est pas celui attendu : rien n'a été installé. Recommence."
   mkdir "$TRAVAIL/programme"

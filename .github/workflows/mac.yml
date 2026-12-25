@@ -21,11 +21,15 @@ jobs:
         run: sed -n 's/^LLAMA, SD = .*-\([0-9a-f]*\)"$/version=\1/p' moteurs.py >> "$GITHUB_OUTPUT"
       - name: Moteur d'images déjà compilé
         id: garde
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with: { path: moteur-images, key: "sd-mac-${{ steps.sd.outputs.version }}-${{ hashFiles('installateur/mac/compiler-images.sh') }}" }
       - name: Compiler le moteur d'images (accélération graphique Apple)
         if: steps.garde.outputs.cache-hit != 'true'
         run: mkdir -p moteur-images && installateur/mac/compiler-images.sh moteur-images/sd-server
+      - name: Garder le moteur pour la prochaine fois
+        if: steps.garde.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: moteur-images, key: "${{ steps.garde.outputs.cache-primary-key }}" }
       - name: Fabriquer
         run: |
           v=0.0.0; [[ "$GITHUB_REF" != refs/tags/v* ]] || v="${GITHUB_REF_NAME#v}"
