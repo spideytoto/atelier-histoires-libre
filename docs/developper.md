@@ -51,4 +51,4 @@ Sur GitHub : [nouvelle version](https://github.com/spideytoto/atelier-histoires-
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Vingt minutes plus tard, les installateurs Windows et Mac, essayés, sont ajoutés à la version, et l'image Docker est publiée.
+Une demi-heure plus tard, les installateurs Windows et Mac, essayés, sont ajoutés à la version, et l'image Docker est publiée.
